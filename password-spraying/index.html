@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza el password spraying · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: el 24 de diciembre alguien probó una contraseña típica contra todas las cuentas de una empresa ficticia, despacio, sin que saltara el bloqueo. Cruza los 4771 y 4625, los 4624 y los inicios de sesión de Entra ID (50126) y descubre desde dónde, cuántas cuentas probó y cuál cayó.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza el password spraying</h1>
+  <p class="lede">Fácil · ~10 min · Basado en el vídeo «Password spraying: una contraseña contra mil cuentas».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Turrones del Albaicín, una empresa ficticia (empresa.example). 24 de diciembre, 13:05: Pablo, de ventas, llama porque le han llegado avisos de que «ha iniciado sesión» en el portal de acceso remoto y en Microsoft 365 a las 12:26, y él estaba en la comida de Navidad. Nadie tiene la cuenta bloqueada y nadie ha visto ninguna alerta. Te pasan lo que recogió el SIEM esa mañana.</p>
+    <p><b>Tu misión:</b> descubre desde dónde llegaron, cuántas cuentas probaron, cuál cayó y por qué no saltó nada. Chuleta: <code>4771</code> (en el controlador de dominio) = falló la preautenticación de Kerberos; código <code>0x18</code> = contraseña incorrecta, <code>0x6</code> = la cuenta no existe. <code>4625</code> = inicio de sesión fallido (SubStatus <code>0xC000006A</code> = contraseña incorrecta, <code>0xC0000064</code> = la cuenta no existe). <code>4624</code> = inicio de sesión correcto. En Entra ID, el error <code>50126</code> = usuario o contraseña no válidos. El bloqueo de cuenta de esta empresa salta a los 10 fallos seguidos.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Eventos 4771 y 4625 (fallos) · DC01 y SRV-ACCESO · 24/12</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (cuenta, código, IP…)" aria-label="Buscar en los fallos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Evento 4624 (inicio de sesión correcto) · 24/12</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (cuenta, equipo, origen…)" aria-label="Buscar en los inicios correctos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Entra ID · Registros de inicio de sesión · 24/12</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (usuario, 50126, IP…)" aria-label="Buscar en Entra ID"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Turrones del Albaicín: cerrar todas las sesiones de <code>pablo.vega</code> y cambiar su contraseña; revisar qué hizo desde las 12:26 (entró también en SRV-FICH y en Microsoft 365); bloquear 203.0.113.45; avisar a las cuentas probadas para que cambien la contraseña si se parecía a «Navidad2026»; y para la próxima: MFA en todas las cuentas sin excepciones, una lista de contraseñas prohibidas (Navidad, el nombre de la empresa, el año…) y una alerta que cuente <i>cuentas distintas</i> que fallan desde una misma IP, no fallos de una sola cuenta. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Equipo', 'ID', 'Cuenta', 'Código / SubStatus', 'Dirección de origen'],
+  rows: [
+    ['08:52:10', 'DC01', '4771', 'lucia.sanz', '0x18', '192.168.10.57'],
+    ['08:52:31', 'DC01', '4771', 'lucia.sanz', '0x18', '192.168.10.57'],
+    ['08:53:02', 'DC01', '4771', 'lucia.sanz', '0x18', '192.168.10.57'],
+    ['08:53:40', 'DC01', '4771', 'lucia.sanz', '0x18', '192.168.10.57'],
+    ['09:00:12', 'DC01', '4771', 'ana.lopez', '0x18', '203.0.113.45'],
+    ['09:20:37', 'DC01', '4771', 'admin', '0x6', '203.0.113.45'],
+    ['09:41:05', 'DC01', '4771', 'juan.perez', '0x18', '203.0.113.45'],
+    ['10:05:18', 'SRV-ACCESO', '4625', 'escaner', '0xC000006A', '192.168.10.80'],
+    ['10:22:47', 'SRV-ACCESO', '4625', 'marta.ruiz', '0xC000006A', '203.0.113.45'],
+    ['11:03:30', 'DC01', '4771', 'luis.gomez', '0x18', '203.0.113.45'],
+    ['11:44:58', 'DC01', '4771', 'sara.diaz', '0x18', '203.0.113.45'],
+    ['12:31:14', 'DC01', '4771', 'elena.mora', '0x18', '203.0.113.45'],
+  ],
+  cls: r => r[5] === '203.0.113.45' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Equipo', 'Cuenta', 'Tipo', 'Dirección de origen'],
+  rows: [
+    ['08:01:44', 'PC-LUCIA', 'lucia.sanz', '2 (en el teclado)', '-'],
+    ['08:54:05', 'DC01', 'lucia.sanz', '3 (red)', '192.168.10.57'],
+    ['09:10:22', 'SRV-FICH', 'marta.ruiz', '3 (red)', '192.168.10.61'],
+    ['12:26:09', 'SRV-ACCESO', 'pablo.vega', '3 (red)', '203.0.113.45'],
+    ['12:40:51', 'SRV-FICH', 'pablo.vega', '3 (red)', '192.168.10.5 (SRV-ACCESO)'],
+  ],
+  cls: r => r[2] === 'pablo.vega' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Usuario', 'IP', 'Resultado', 'Requisito de autenticación'],
+  rows: [
+    ['08:15:03', 'marta.ruiz@empresa.example', '198.51.100.23', 'Correcto', 'Multifactor'],
+    ['09:02:40', 'ana.lopez@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+    ['09:43:11', 'juan.perez@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+    ['10:24:56', 'marta.ruiz@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+    ['11:05:20', 'luis.gomez@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+    ['11:46:49', 'sara.diaz@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+    ['12:28:02', 'pablo.vega@empresa.example', '203.0.113.45', 'Correcto', 'Un solo factor'],
+    ['12:33:37', 'elena.mora@empresa.example', '203.0.113.45', 'Error 50126', '-'],
+  ],
+  cls: r => r[2] === '203.0.113.45' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('password-spraying', [
+  {q: '¿Desde qué dirección IP llegan los intentos del ataque?', type: 'text', ph: 'dirección IP',
+   accept: a => norm(a).replace(/\s/g, '') === '203.0.113.45',
+   hint: 'Evidencia 1: busca una IP que se repite con cuentas distintas.',
+   explain: '<b>203.0.113.45</b>, una IP de fuera de la empresa que aparece en la evidencia 1 con siete cuentas distintas, en la 2 entrando con pablo.vega y en la 3 fallando en Microsoft 365. La firma del password spraying: <i>una</i> IP, <i>muchas</i> cuentas, pocos intentos en cada una (MITRE ATT&CK T1110.003).'},
+  {q: '¿Con cuántas cuentas distintas falló esa IP en la evidencia 1?', type: 'text', ph: 'número',
+   accept: a => ['7', 'siete'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Cuenta los nombres distintos en las filas de 203.0.113.45 (incluida la que no existe).',
+   explain: '<b>7</b>: ana.lopez, admin, juan.perez, marta.ruiz, luis.gomez, sara.diaz y elena.mora. Una sola vez cada una. Este número, <i>cuentas distintas por IP</i> en una ventana de tiempo, es lo que hay que vigilar; contar fallos de una sola cuenta no lo ve nunca. La regla Sigma pública «Multiple Users Remotely Failing To Authenticate From Single Source» hace justo eso con los 4625.'},
+  {q: '¿Qué cuenta llegó a entrar?', type: 'text', ph: 'cuenta',
+   accept: a => ['pablo.vega', 'pablo.vega@empresa.example', 'empresa\\pablo.vega'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2: un 4624 desde la misma IP.',
+   explain: '<b>pablo.vega</b>: 4624 en SRV-ACCESO a las 12:26 desde 203.0.113.45 y, 14 minutos después, entra en SRV-FICH desde el propio servidor de acceso. También entró en Microsoft 365 a las 12:28. Con que <i>una</i> persona use la contraseña típica, el ataque funciona.'},
+  {q: 'lucia.sanz falló cuatro veces seguidas a las 08:52 desde 192.168.10.57. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cuatro fallos seguidos siempre son un ataque', 'No: es una sola cuenta, desde su propia red interna, cuatro intentos en minuto y medio y luego entra bien (4624 a las 08:54). Parece alguien que se equivoca con la contraseña', 'Sí, porque el código 0x18 solo sale en los ataques'], correct: 1,
+   wrong: '✗ Mira la IP, cuántas cuentas distintas son y qué pasa justo después en la evidencia 2.',
+   explain: '<b>Falso positivo.</b> El patrón es el contrario al del spraying: <i>una</i> cuenta, varios intentos seguidos, desde su equipo, y luego un inicio correcto. Microsoft avisa en la propia documentación de que verás errores de contraseña normales en los registros. El fallo de <code>escaner</code> desde 192.168.10.80 es parecido: una impresora con la contraseña vieja guardada.'},
+  {q: 'En los 4771 del ataque, ¿qué significa el código 0x18?', type: 'choice',
+   options: ['La cuenta no existe', 'La contraseña es incorrecta (KDC_ERR_PREAUTH_FAILED)', 'La cuenta está bloqueada'], correct: 1,
+   wrong: '✗ Mira la chuleta del caso.',
+   explain: '<b>Contraseña incorrecta</b> (0x18, «Pre-authentication information was invalid»). Fíjate en <code>admin</code> con <b>0x6</b>: esa cuenta no existe; el atacante también prueba nombres típicos. Los 4771 solo salen en los controladores de dominio, así que hay que recogerlos de todos los DC.'},
+  {q: '¿Por qué no saltó el bloqueo de ninguna cuenta?', type: 'choice',
+   options: ['Porque el bloqueo de cuenta estaba desactivado', 'Porque probó una sola vez cada cuenta y con unos 40 minutos entre intento e intento: ninguna se acercó a los 10 fallos', 'Porque usó la contraseña correcta en todas'], correct: 1,
+   wrong: '✗ Cuenta cuántos fallos tiene cada cuenta y mira las horas.',
+   explain: '<b>Un intento por cuenta y despacio.</b> El bloqueo cuenta fallos de <i>cada</i> cuenta, y aquí cada una tiene uno. Microsoft lo explica así: la mayoría de estos ataques no prueban una misma cuenta más de unas pocas veces para no provocar el bloqueo. Por eso la alerta debe mirar el conjunto, no cada cuenta por separado.'},
+  {q: 'En Entra ID, el acceso correcto de pablo.vega dice «Un solo factor». ¿Qué le faltaba?', type: 'choice',
+   options: ['Una contraseña más larga, nada más', 'La verificación en dos pasos (MFA): con ella, la contraseña sola no habría bastado', 'Una licencia de Microsoft 365'], correct: 1,
+   wrong: '✗ Compara con el acceso de marta.ruiz a las 08:15.',
+   explain: '<b>MFA.</b> marta.ruiz entra con «Multifactor»; pablo.vega, con un solo factor: su cuenta estaba fuera de la política de MFA. Así cayó una cuenta de pruebas de Microsoft a finales de 2023 (Midnight Blizzard), por password spraying y sin MFA. CISA (AA24-290A) recomienda MFA resistente al phishing y evitar contraseñas comunes.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Esperar a ver si vuelve a pasar', 'Cerrar las sesiones de pablo.vega, cambiar su contraseña, bloquear 203.0.113.45 y revisar qué hizo en SRV-FICH y en Microsoft 365', 'Bloquear las cuentas de las siete personas que fallaron'], correct: 1,
+   wrong: '✗ Hay una cuenta dentro ahora mismo.',
+   explain: '<b>Contener la cuenta que cayó</b> y ver hasta dónde llegó. Luego: MFA en todas las cuentas, lista de contraseñas prohibidas (Navidad, el nombre de la empresa, el año…) y la alerta por cuentas distintas que fallan desde una misma IP.'},
+], 'N4{una_clave_contra_todas}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
