@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La app que pidió permiso · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: dos empleados de una empresa ficticia pulsaron «Aceptar» en la pantalla de permisos real de Microsoft y una app «Visor de PDF» empezó a leer su correo. Cruza el registro de auditoría de Entra ID («Consent to application»), las aplicaciones empresariales y los MailItemsAccessed, separa la app legítima y decide qué lo habría parado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>La app que pidió permiso</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Phishing de consentimiento: la app que pide permiso a tu Microsoft 365».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Contoso, una empresa ficticia (contoso.example) con Microsoft 365. Lunes, 09:00: llega a varios empleados un correo «Te han compartido Nóminas_diciembre.pdf» con un enlace a la página de inicio de sesión <i>real</i> de Microsoft. A las 11:00, Ana García (contabilidad) avisa de que «aceptó algo raro» y el servicio técnico le cambia la contraseña. A las 12:30, el SIEM sigue viendo accesos a su buzón. Te pasan lo que hay.</p>
+    <p><b>Tu misión:</b> descubre qué app recibió permiso, quién se lo dio, desde dónde lee el correo y qué lo habría parado. Chuleta: en el phishing de consentimiento nadie roba la contraseña. Tú entras en Microsoft, una app pide permisos (<code>Mail.Read</code> = leer tu correo, <code>Files.Read.All</code> = leer tus archivos, <code>offline_access</code> = seguir entrando cuando no estás) y, si pulsas «Aceptar», la app recibe <i>su propio</i> token. En Entra ID queda como <code>Consent to application</code> y <code>Add delegated permission grant</code>; después, cada lectura de correo sale como <code>MailItemsAccessed</code> con el id de la app.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Entra ID › Registros de auditoría (lunes)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (actividad, usuario, app…)" aria-label="Buscar en la auditoría de Entra ID"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Entra ID › Aplicaciones empresariales › Todas</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (app, editor, permiso…)" aria-label="Buscar en las aplicaciones empresariales"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Registro de auditoría unificado de Microsoft 365 (MailItemsAccessed y FileAccessed)</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (usuario, app, IP…)" aria-label="Buscar en el registro unificado"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Entra ID › Inicios de sesión de usuarios (interactivos)</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (usuario, IP, MFA…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Contoso: deshabilitar el inicio de sesión de «Visor de PDF» y quitarle los permisos concedidos (o borrar la app del inquilino); revocar las sesiones de Ana y de Javier; revisar qué correos y archivos leyó desde 203.0.113.45; buscar si alguien más la aceptó; cambiar la opción de consentimiento para que los usuarios solo acepten apps de editores verificados con permisos de poco riesgo, y activar el flujo de aprobación del administrador para el resto. Y dejar una alerta para cada «Consent to application» de un editor no verificado que pida correo, archivos u offline_access. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, apps, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const VISOR = 'Visor de PDF';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Actividad', 'Iniciado por', 'Destino', 'Detalle'],
+  rows: [
+    ['08:41:10', 'Update user', 'admin.it@contoso.example', 'r.soto@contoso.example', 'Department: Ventas'],
+    ['08:55:32', 'Consent to application', 'l.martin@contoso.example', 'Adobe Acrobat', 'IsAdminConsent: False · Permisos: User.Read · Editor verificado: Adobe Inc.'],
+    ['08:55:32', 'Add delegated permission grant', 'l.martin@contoso.example', 'Adobe Acrobat', 'Scope: User.Read'],
+    ['09:04:18', 'Add member to group', 'admin.it@contoso.example', 'Contabilidad', 'Miembro: p.ruiz@contoso.example'],
+    ['09:07:02', 'Add service principal', 'ana.garcia@contoso.example', VISOR, 'AppId: 7c1e…a41f · primera vez en el inquilino'],
+    ['09:07:03', 'Consent to application', 'ana.garcia@contoso.example', VISOR, 'IsAdminConsent: False · Editor: no verificado'],
+    ['09:07:03', 'Add delegated permission grant', 'ana.garcia@contoso.example', VISOR, 'Scope: Mail.Read Files.Read.All offline_access User.Read'],
+    ['09:31:44', 'Consent to application', 'j.perez@contoso.example', VISOR, 'IsAdminConsent: False · Editor: no verificado'],
+    ['09:31:44', 'Add delegated permission grant', 'j.perez@contoso.example', VISOR, 'Scope: Mail.Read Files.Read.All offline_access User.Read'],
+    ['10:12:09', 'Consent to application', 'admin.it@contoso.example', 'Zoom', 'IsAdminConsent: True · Editor verificado: Zoom Video Communications'],
+    ['11:00:27', 'Reset user password', 'soporte@contoso.example', 'ana.garcia@contoso.example', 'Contraseña restablecida por el servicio técnico'],
+  ],
+  cls: r => r[3] === VISOR ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Aplicación', 'Editor', '¿Verificado?', 'Permisos (delegados)', 'Usuarios que la aceptaron', 'Añadida'],
+  rows: [
+    ['Microsoft Teams', 'Microsoft', 'Microsoft', '(propia de Microsoft)', 'Todos', '2024'],
+    ['Zoom', 'Zoom Video Communications', 'Sí', 'User.Read, Calendars.ReadWrite', 'Toda la organización (admin)', 'Lunes 10:12'],
+    ['Adobe Acrobat', 'Adobe Inc.', 'Sí', 'User.Read', 'l.martin', 'Lunes 08:55'],
+    [VISOR, 'pdfviewer-tools (sin dominio verificado)', 'No', 'Mail.Read, Files.Read.All, offline_access, User.Read', 'ana.garcia, j.perez', 'Lunes 09:07'],
+    ['Slack', 'Slack Technologies', 'Sí', 'User.Read', 'Equipo de Marketing', '2025'],
+  ],
+  cls: r => r[2] === 'No' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Operación', 'Buzón / usuario', 'App (ClientAppId)', 'IP del cliente'],
+  rows: [
+    ['09:02:15', 'MailItemsAccessed', 'ana.garcia', 'Outlook (Microsoft)', '198.51.100.10'],
+    ['09:08:40', 'MailItemsAccessed', 'ana.garcia', VISOR, '203.0.113.45'],
+    ['09:09:12', 'MailItemsAccessed', 'ana.garcia', VISOR, '203.0.113.45'],
+    ['09:15:03', 'FileAccessed', 'ana.garcia', VISOR, '203.0.113.45'],
+    ['09:33:20', 'MailItemsAccessed', 'j.perez', VISOR, '203.0.113.45'],
+    ['10:05:51', 'MailItemsAccessed', 'l.martin', 'Outlook (Microsoft)', '198.51.100.10'],
+    ['11:20:37', 'MailItemsAccessed', 'ana.garcia', VISOR, '203.0.113.45'],
+    ['12:30:02', 'MailItemsAccessed', 'ana.garcia', VISOR, '203.0.113.45'],
+    ['12:31:18', 'FileAccessed', 'j.perez', VISOR, '203.0.113.45'],
+  ],
+  cls: r => r[3] === VISOR ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Usuario', 'Aplicación', 'IP', 'Ubicación', 'MFA', 'Resultado'],
+  rows: [
+    ['08:52:10', 'l.martin', 'Adobe Acrobat', '198.51.100.10', 'Granada (oficina)', 'Aprobada (Authenticator)', 'Correcto'],
+    ['09:06:41', 'ana.garcia', VISOR, '198.51.100.10', 'Granada (oficina)', 'Aprobada (Authenticator)', 'Correcto'],
+    ['09:31:02', 'j.perez', VISOR, '198.51.100.27', 'Granada (teletrabajo)', 'Aprobada (Authenticator)', 'Correcto'],
+    ['11:05:13', 'ana.garcia', 'Outlook', '198.51.100.10', 'Granada (oficina)', 'Aprobada (Authenticator)', 'Correcto'],
+  ],
+  filters: [{el: $('q4'), test: q()}],
+});
+
+runLab('consentimiento-oauth', [
+  {q: '¿Cómo se llama la app que empezó a leer el correo de Ana?', type: 'text', ph: 'nombre de la app',
+   accept: a => ['visor de pdf', 'visordepdf', 'visor pdf'].includes(norm(a)),
+   hint: 'Evidencia 3: busca las filas de ana.garcia que no son de Outlook.',
+   explain: '<b>Visor de PDF</b>. Un nombre que suena a herramienta normal, justo lo que esperas después de un correo con un PDF compartido. En la evidencia 1 se ve cuándo entró en la empresa: «Add service principal» a las 09:07:02, la primera vez que alguien la aceptó.'},
+  {q: '¿Cuántos usuarios le dieron permiso?', type: 'text', ph: 'número',
+   accept: a => ['2', 'dos'].includes(norm(a)),
+   hint: 'Cuenta los «Consent to application» de esa app, o mira la columna «Usuarios que la aceptaron».',
+   explain: '<b>2</b>: ana.garcia (09:07) y j.perez (09:31). Por eso en un incidente así no basta con mirar a quien avisa: hay que buscar todos los consentimientos a la misma app (mismo AppId).'},
+  {q: '¿Desde qué IP lee la app los buzones?', type: 'text', ph: 'IP',
+   accept: a => norm(a).replace(/\s/g, '') === '203.0.113.45',
+   hint: 'Evidencia 3, columna IP del cliente en las filas de la app.',
+   explain: '<b>203.0.113.45</b>, que no es la de la oficina (198.51.100.10). Ana entró desde la oficina y aprobó la MFA ella misma (evidencia 4): el inicio de sesión fue suyo y es real. Lo que lee el correo después es la app, desde fuera, con su propio token.'},
+  {q: '¿Qué permiso deja a la app seguir entrando cuando Ana no está conectada?', type: 'choice',
+   options: ['User.Read', 'offline_access', 'Mail.Read'], correct: 1,
+   wrong: '✗ Mail.Read deja leer el correo y User.Read ver el perfil. Busca el de «mantener el acceso».',
+   explain: '<b>offline_access</b>: le da a la app un token de actualización para pedir tokens nuevos sin que Ana vuelva a entrar. MITRE ATT&CK (T1528) lo dice tal cual: offline_access y leer correo deberían levantar sospechas, sobre todo juntos y en una app de editor no verificado.'},
+  {q: 'A las 08:55, l.martin también aceptó una app (Adobe Acrobat). ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier consentimiento de un usuario es un ataque', 'No: es de un editor verificado (Adobe Inc.), pide solo User.Read (ver su perfil), no hay accesos raros al correo y l.martin sigue leyendo desde la oficina; es un falso positivo que conviene documentar', 'Sí, porque fue antes que el de Ana'], correct: 1,
+   wrong: '✗ Mira el editor, los permisos que pide y si luego hay accesos de esa app al correo.',
+   explain: '<b>Es legítimo.</b> Aceptar apps es algo que pasa todos los días. Lo que separa una de otra: editor verificado o no, qué permisos pide (User.Read no lee correo ni archivos) y qué hace la app después. Ojo: «verificado» no es garantía (en 2023 Microsoft desactivó apps maliciosas con editor verificado), pero sin permisos de correo ni archivos, aquí no hay nada que leer.'},
+  {q: 'A las 11:00 le cambiaron la contraseña a Ana. ¿Paró los accesos de la app?', type: 'choice',
+   options: ['Sí, a partir de las 11:00 ya no hay accesos', 'No: a las 11:20 y a las 12:30 la app sigue leyendo su correo, porque tiene su propio token; hay que quitarle el permiso a la app', 'No hay forma de saberlo'], correct: 1,
+   wrong: '✗ Mira las horas de los MailItemsAccessed de la app después de las 11:00.',
+   explain: '<b>No.</b> Microsoft lo advierte en su guía: cambiar la contraseña o pedir MFA no sirve contra un consentimiento ilícito, porque la app no usa la contraseña. Hay que deshabilitar la app o quitarle los permisos concedidos y revocar las sesiones de los usuarios.'},
+  {q: '¿Qué ajuste de Entra ID lo habría evitado?', type: 'choice',
+   options: ['Obligar a cambiar la contraseña cada mes', 'Que los usuarios solo puedan aceptar apps de editores verificados con permisos de poco riesgo, y que el resto pase por el flujo de aprobación del administrador', 'Quitar la MFA para que no moleste'], correct: 1,
+   wrong: '✗ La contraseña y la MFA no tienen nada que ver: Ana las usó bien.',
+   explain: '<b>La configuración del consentimiento.</b> En Entra ID › Aplicaciones empresariales › Consentimiento y permisos, Microsoft recomienda permitir a los usuarios aceptar solo apps de editores verificados y permisos clasificados como de poco riesgo. Con el flujo de aprobación del administrador, Ana habría visto «Pedir aprobación» en vez de «Aceptar». MITRE ATT&CK: T1528 y T1566.002.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Volver a cambiar la contraseña de Ana', 'Deshabilitar el inicio de sesión de «Visor de PDF» y quitarle los permisos, revocar las sesiones de Ana y Javier y revisar qué leyó desde 203.0.113.45', 'Borrar el correo de phishing y esperar'], correct: 1,
+   wrong: '✗ La app sigue teniendo su token. Hay que cortarla a ella.',
+   explain: '<b>Cortar la app y medir el daño:</b> deshabilitarla (o borrarla del inquilino) y quitar los permisos concedidos, revocar las sesiones de los dos usuarios, revisar en MailItemsAccessed y FileAccessed qué se llevó, buscar más consentimientos al mismo AppId y bloquear el remitente. Después, cambiar la opción de consentimiento para que no vuelva a pasar.'},
+], 'N4{revoca_la_app_no_la_clave}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
