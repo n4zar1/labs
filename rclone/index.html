@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza la nube del atacante · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: a las 04:12 el servidor de archivos de una empresa ficticia sacó 212 GB a internet. Cruza Sysmon 1, 11 y 22 con el cortafuegos, descubre el rclone renombrado, separa la copia legítima y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza la nube del atacante</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Exfiltración con rclone: tus archivos a la nube del atacante».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Distribuciones Albor, una empresa ficticia (empresa.example). Sábado, 04:12: el cortafuegos avisa de que el servidor de archivos <code>SRV-ARCHIVOS</code> (192.168.10.20) lleva una hora sacando gigas a internet. Nadie trabaja a esa hora. Te pasan los registros de Sysmon del servidor y el resumen del cortafuegos.</p>
+    <p><b>Tu misión:</b> descubre qué programa se llevó los datos, qué es en realidad, adónde iban y con qué cuenta, y qué harías primero. Chuleta: muchos grupos de ransomware sacan los datos antes de cifrar (doble extorsión) con rclone, un programa legítimo para copiar archivos a la nube, a veces renombrado. Sysmon 1 guarda el <code>OriginalFileName</code> y la <code>Description</code> del ejecutable aunque le cambien el nombre. Ojo: el equipo de sistemas también usa rclone para sus copias.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Sysmon 1 (proceso creado) · SRV-ARCHIVOS</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (proceso, usuario, rclone…)" aria-label="Buscar en los procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 11 (archivo creado) · SRV-ARCHIVOS</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (archivo, proceso…)" aria-label="Buscar en los archivos creados"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon 22 (consulta DNS) · SRV-ARCHIVOS</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (dominio, proceso…)" aria-label="Buscar en las consultas DNS"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Cortafuegos: tráfico de salida de SRV-ARCHIVOS por hora</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (hora, destino…)" aria-label="Buscar en el tráfico de salida"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Distribuciones Albor: aislar SRV-ARCHIVOS de internet (sin apagarlo, para no perder pruebas), cortar en el proxy la salida a MEGA y a nubes personales, deshabilitar <code>adm.temp</code> y revisar por dónde entró, guardar <code>winsvc.exe</code> y el <code>rclone.conf</code> como prueba, y dar por hecho que los datos ya están fuera: comprobar qué carpetas eran, avisar a dirección y, si hay datos personales, notificarlo a la AEPD en 72 horas. Y para la próxima: control de aplicaciones (que rclone solo pueda ejecutarse desde la ruta y la cuenta del equipo de copias), proxy que bloquee las nubes personales y alerta por volumen de salida desde los servidores. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Image', 'OriginalFileName', 'Description', 'Usuario', 'Línea de comandos (resumida)'],
+  rows: [
+    ['Vie 18:30:02', 'C:\\Windows\\System32\\svchost.exe', 'svchost.exe', 'Host Process for Windows Services', 'NT AUTHORITY\\SYSTEM', 'svchost.exe -k netsvcs -p'],
+    ['Sáb 01:00:00', 'C:\\Program Files\\rclone\\rclone.exe', 'rclone.exe', 'Rsync for cloud storage', 'EMPRESA\\svc_copias', 'rclone.exe sync D:\\Datos nas-copias: [opciones ocultas en este lab]'],
+    ['Sáb 02:58:41', 'C:\\Windows\\explorer.exe', 'EXPLORER.EXE', 'Windows Explorer', 'EMPRESA\\adm.temp', 'C:\\Windows\\explorer.exe'],
+    ['Sáb 03:05:12', 'C:\\Windows\\System32\\cmd.exe', 'Cmd.Exe', 'Windows Command Processor', 'EMPRESA\\adm.temp', 'cmd.exe'],
+    ['Sáb 03:10:27', 'C:\\ProgramData\\winsvc.exe', 'rclone.exe', 'Rsync for cloud storage', 'EMPRESA\\adm.temp', 'winsvc.exe config [argumentos ocultos en este lab]'],
+    ['Sáb 03:12:44', 'C:\\ProgramData\\winsvc.exe', 'rclone.exe', 'Rsync for cloud storage', 'EMPRESA\\adm.temp', 'winsvc.exe copy D:\\Datos remoto: [opciones ocultas en este lab]'],
+    ['Sáb 03:40:10', 'C:\\Program Files\\Windows Defender\\MpCmdRun.exe', 'MpCmdRun.exe', 'Microsoft Malware Protection Command Line Utility', 'NT AUTHORITY\\SYSTEM', 'MpCmdRun.exe -SignatureUpdate'],
+  ],
+  cls: r => r[1].includes('winsvc') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Proceso', 'Archivo creado'],
+  rows: [
+    ['Mar 10:15:03', 'rclone.exe', 'C:\\ProgramData\\rclone\\rclone.conf'],
+    ['Vie 17:42:19', 'EXCEL.EXE', 'D:\\Datos\\Contabilidad\\cierre_noviembre.xlsx'],
+    ['Sáb 03:09:58', 'cmd.exe', 'C:\\ProgramData\\winsvc.exe'],
+    ['Sáb 03:10:28', 'winsvc.exe', 'C:\\Users\\adm.temp\\AppData\\Roaming\\rclone\\rclone.conf'],
+    ['Sáb 03:40:11', 'MpCmdRun.exe', 'C:\\ProgramData\\Microsoft\\Windows Defender\\Scans\\mpcache-1.bin'],
+  ],
+  cls: r => r[1] === 'winsvc.exe' || r[2].includes('winsvc') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Proceso', 'Dominio consultado'],
+  rows: [
+    ['Sáb 01:00:01', 'rclone.exe', 'nas-copias.empresa.example'],
+    ['Sáb 02:10:33', 'svchost.exe', 'settings-win.data.microsoft.com'],
+    ['Sáb 03:12:45', 'winsvc.exe', 'g.api.mega.co.nz'],
+    ['Sáb 03:12:47', 'winsvc.exe', 'gfs208n104.userstorage.mega.co.nz'],
+    ['Sáb 03:13:02', 'winsvc.exe', 'gfs214n117.userstorage.mega.co.nz'],
+    ['Sáb 03:40:10', 'MpCmdRun.exe', 'definitionupdates.microsoft.com'],
+  ],
+  cls: r => r[2].includes('mega') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Destino', 'Salida'],
+  rows: [
+    ['Sáb 00:00', 'varios (Microsoft, antivirus)', '3 GB'],
+    ['Sáb 01:00', '192.168.10.40 (nas-copias, red interna)', '41 GB · no sale a internet'],
+    ['Sáb 02:00', 'varios (Microsoft, antivirus)', '2 GB'],
+    ['Sáb 03:00', '203.0.113.50 (userstorage.mega.co.nz)', '60 GB'],
+    ['Sáb 04:00', '203.0.113.50 (userstorage.mega.co.nz)', '212 GB'],
+    ['Sáb 05:00', '203.0.113.50 (userstorage.mega.co.nz)', '120 GB'],
+    ['Sáb 06:00', 'varios (Microsoft, antivirus)', '3 GB'],
+  ],
+  cls: r => r[1].includes('mega') ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+runLab('rclone', [
+  {q: '¿Con qué nombre está en el disco el programa que subió los datos a internet?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['winsvc', 'winsvc.exe', 'c:\\programdata\\winsvc.exe'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3 y 4: ¿qué proceso consulta los dominios a los que va el tráfico?',
+   explain: '<b>winsvc.exe</b>, en C:\\ProgramData. Un nombre que suena a servicio de Windows, en una carpeta donde se escribe sin permisos especiales, creado por cmd.exe a las 03:09 y que a las 03:12 empieza a hablar con MEGA.'},
+  {q: '¿Qué programa es en realidad winsvc.exe?', type: 'text', ph: 'nombre del programa',
+   accept: a => ['rclone', 'rclone.exe'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: mira las columnas OriginalFileName y Description.',
+   explain: '<b>rclone</b>. El atacante le cambió el nombre, pero Sysmon 1 lee los metadatos del ejecutable: OriginalFileName «rclone.exe» y Description «Rsync for cloud storage». La regla Sigma pública «PUA - Rclone Execution» busca justo esa descripción para cazar copias renombradas.'},
+  {q: 'A la 01:00, rclone.exe de svc_copias también copió 41 GB. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier rclone es un ataque', 'No: es la copia nocturna del equipo de sistemas, con su cuenta de servicio, desde Program Files y hacia el NAS interno; el tráfico no sale a internet (falso positivo que conviene documentar)', 'Sí, porque copia muchos datos de noche'], correct: 1,
+   wrong: '✗ Mira la ruta, la cuenta, el destino de la consulta DNS y si el tráfico sale a internet.',
+   explain: '<b>Es la copia legítima.</b> rclone es una herramienta de verdad que muchos equipos de TI usan. Lo que separa lo bueno de lo malo es el contexto: cuenta de servicio de copias, ruta de instalación, destino interno (nas-copias.empresa.example, 192.168.10.40) y todos los días a la misma hora. El malo: nombre falso, cuenta adm.temp, ProgramData y MEGA.'},
+  {q: '¿Qué archivo de configuración creó winsvc.exe?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['rclone.conf', 'c:\\users\\adm.temp\\appdata\\roaming\\rclone\\rclone.conf'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2: un archivo nuevo a las 03:10, justo después del «config» de la evidencia 1.',
+   explain: '<b>rclone.conf</b>, en el perfil de adm.temp (AppData\\Roaming\\rclone). Ahí rclone guarda el «remoto»: el destino y la cuenta del atacante. Un rclone.conf nuevo en un servidor es una alerta muy útil (Sysmon 11) y la prueba que hay que guardar.'},
+  {q: '¿A qué servicio de almacenamiento en la nube iban los datos?', type: 'text', ph: 'nombre del servicio',
+   accept: a => ['mega', 'mega.nz', 'mega.io', 'mega.co.nz', 'userstorage.mega.co.nz'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: los dominios que consulta winsvc.exe.',
+   explain: '<b>MEGA</b> (g.api.mega.co.nz y los servidores *.userstorage.mega.co.nz). Es uno de los destinos más vistos en exfiltraciones de ransomware según MITRE ATT&CK (T1567.002) y los informes públicos de respuesta a incidentes.'},
+  {q: '¿Con qué cuenta se ejecutó la subida?', type: 'text', ph: 'cuenta',
+   accept: a => ['adm.temp', 'empresa\\adm.temp'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: la columna Usuario de las filas de winsvc.exe.',
+   explain: '<b>adm.temp</b>, que inició sesión a las 02:58 (explorer.exe). Una cuenta «temporal» de administrador olvidada es una puerta típica. Hay que deshabilitarla y averiguar desde dónde entró.'},
+  {q: '¿Qué técnica de MITRE ATT&CK describe lo que pasó?', type: 'choice',
+   options: ['T1003.001 · Volcado de la memoria de LSASS', 'T1567.002 · Exfiltración a almacenamiento en la nube', 'T1110.003 · Password spraying'], correct: 1,
+   wrong: '✗ ¿Qué hizo el programa: robar contraseñas o sacar archivos a una nube?',
+   explain: '<b>T1567.002, Exfiltration to Cloud Storage</b>: sacar datos a un servicio de nube en vez de por el canal de control del atacante. Si lo hubieran sacado por SFTP o FTP sería T1048 (Exfiltration Over Alternative Protocol).'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Borrar winsvc.exe y seguir como si nada', 'Aislar SRV-ARCHIVOS de internet, cortar la salida a MEGA en el proxy, deshabilitar adm.temp, guardar las pruebas y dar por hecho que los datos ya están fuera (doble extorsión)', 'Desinstalar el rclone del equipo de sistemas'], correct: 1,
+   wrong: '✗ Piensa en parar la fuga, en la cuenta que usaron y en lo que ya ha salido.',
+   explain: '<b>Contener y asumir la fuga:</b> cortar la salida, quitar el acceso al atacante y conservar pruebas. Lo que ya está en MEGA no vuelve: toca saber qué carpetas eran, avisar a dirección y, si hay datos personales, notificar a la AEPD en 72 horas. Suele venir después el cifrado, así que hay que vigilar el resto de la red.'},
+], 'N4{lo_legitimo_tambien_se_lleva_tus_datos}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
