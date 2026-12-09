@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza el volcado de LSASS · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: alguien copió la memoria de LSASS en el portátil de Ana, en una empresa ficticia, y con lo que sacó entró en dos servidores. Cruza Sysmon 10 (ProcessAccess), Sysmon 11 y los 4624, separa el ruido legítimo y descubre de quién eran las credenciales.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza el volcado de LSASS</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Volcado de LSASS: así roban las contraseñas de la memoria».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talleres Brisa, una empresa ficticia (empresa.example). Martes, 21:50: el SIEM avisa de que la cuenta <code>it.admin</code>, la del técnico de sistemas, ha entrado en dos servidores a una hora en la que él estaba cenando. Todo apunta al portátil de Ana, de administración (<code>PC-ANA</code>, 192.168.20.31). Te pasan lo que llegó de ese portátil y de los servidores.</p>
+    <p><b>Tu misión:</b> descubre qué proceso leyó la memoria de LSASS, dónde dejó la copia, qué credenciales se llevaron y por qué estaban ahí. Chuleta: LSASS (<code>lsass.exe</code>) guarda en memoria el hash y los tickets de Kerberos de quien ha iniciado sesión en el equipo. Sysmon 10 (ProcessAccess) apunta cada vez que un proceso abre otro: quién (<code>SourceImage</code>), a quién (<code>TargetImage</code>), con qué permiso (<code>GrantedAccess</code>) y qué DLL hizo la llamada (<code>CallTrace</code>). Ojo: muchos programas legítimos abren LSASS.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Sysmon 10 (ProcessAccess) con TargetImage lsass.exe · PC-ANA</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (proceso, 0x…, dll…)" aria-label="Buscar en los Sysmon 10"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 1 (proceso creado) · PC-ANA</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (proceso, padre, carpeta…)" aria-label="Buscar en los procesos de PC-ANA"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon 11 (archivo creado) · PC-ANA</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (archivo, .dmp, proceso…)" aria-label="Buscar en los archivos creados"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Evento 4624 (inicio de sesión correcto) · PC-ANA y servidores</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (cuenta, tipo, origen…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Talleres Brisa: aislar PC-ANA; cambiar ya la contraseña de <code>it.admin</code> (y de cualquier cuenta que hubiera iniciado sesión en ese portátil) y cerrar sus sesiones; revisar qué se hizo en SRV-FICH y SRV-BACKUP desde las 21:44; guardar el volcado como prueba (sin borrarlo a mano); averiguar cómo llegó <code>upd.exe</code> a Temp. Y para la próxima: protección de LSA (RunAsPPL) y Credential Guard en los equipos que lo admitan, la regla ASR «Bloquear el robo de credenciales del subsistema de autoridad de seguridad local de Windows», y que el técnico use una cuenta de soporte sin permisos en los servidores para ayudar en los portátiles. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'SourceImage (quién abre)', 'GrantedAccess', 'CallTrace (resumido)', 'Usuario'],
+  rows: [
+    ['Mar 08:01:12', 'C:\\Windows\\System32\\svchost.exe', '0x1000', 'ntdll.dll|KERNELBASE.dll|…', 'NT AUTHORITY\\SYSTEM'],
+    ['Mar 08:01:40', 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\4.18.25100.9-0\\MsMpEng.exe', '0x1000', 'ntdll.dll|mpengine.dll|…', 'NT AUTHORITY\\SYSTEM'],
+    ['Mar 10:22:05', 'C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe', '0x1410', 'ntdll.dll|KERNELBASE.dll|goopdate.dll|…', 'NT AUTHORITY\\SYSTEM'],
+    ['Mar 13:15:31', 'C:\\Windows\\System32\\wbem\\WmiPrvSE.exe', '0x1000', 'ntdll.dll|KERNELBASE.dll|…', 'NT AUTHORITY\\NETWORK SERVICE'],
+    ['Mar 21:39:52', 'C:\\Users\\ana\\AppData\\Local\\Temp\\upd.exe', '0x1000', 'ntdll.dll|KERNELBASE.dll|upd.exe+0x1a2f', 'EMPRESA\\ana'],
+    ['Mar 21:41:07', 'C:\\Windows\\System32\\rundll32.exe', '0x1FFFFF', 'ntdll.dll|KERNELBASE.dll|dbgcore.dll|comsvcs.dll|rundll32.exe', 'NT AUTHORITY\\SYSTEM'],
+    ['Mar 22:10:44', 'C:\\Windows\\System32\\svchost.exe', '0x1000', 'ntdll.dll|KERNELBASE.dll|…', 'NT AUTHORITY\\SYSTEM'],
+  ],
+  cls: r => r[2] === '0x1FFFFF' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Proceso padre', 'Proceso nuevo', 'Línea de comandos (resumida)', 'Integridad'],
+  rows: [
+    ['Mar 08:00:55', 'userinit.exe', 'explorer.exe', 'C:\\Windows\\explorer.exe', 'Media'],
+    ['Mar 08:03:10', 'explorer.exe', 'OUTLOOK.EXE', '"OUTLOOK.EXE"', 'Media'],
+    ['Mar 21:38:40', 'OUTLOOK.EXE', 'upd.exe', 'C:\\Users\\ana\\AppData\\Local\\Temp\\upd.exe', 'Media'],
+    ['Mar 21:40:58', 'upd.exe', 'cmd.exe', 'cmd.exe /c [argumentos ocultos en este lab]', 'Alta'],
+    ['Mar 21:41:06', 'cmd.exe', 'rundll32.exe', 'rundll32.exe C:\\Windows\\System32\\comsvcs.dll [argumentos ocultos en este lab]', 'Sistema'],
+    ['Mar 22:10:43', 'services.exe', 'svchost.exe', 'svchost.exe -k netsvcs -p', 'Sistema'],
+  ],
+  cls: r => r[1] === 'upd.exe' || r[1] === 'cmd.exe' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Proceso', 'Archivo creado'],
+  rows: [
+    ['Mar 09:14:22', 'OUTLOOK.EXE', 'C:\\Users\\ana\\AppData\\Local\\Microsoft\\Outlook\\RoamCache\\Stream_Autocomplete.dat'],
+    ['Mar 12:30:01', 'chrome.exe', 'C:\\Users\\ana\\Downloads\\presupuesto_enero.xlsx'],
+    ['Mar 21:38:39', 'OUTLOOK.EXE', 'C:\\Users\\ana\\AppData\\Local\\Temp\\upd.exe'],
+    ['Mar 21:41:08', 'rundll32.exe', 'C:\\Users\\ana\\AppData\\Local\\Temp\\ws.dmp'],
+    ['Mar 21:43:30', 'upd.exe', 'C:\\Users\\ana\\AppData\\Local\\Temp\\ws.zip'],
+  ],
+  cls: r => r[2].endsWith('.dmp') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Equipo destino', 'Cuenta', 'Tipo', 'Paquete', 'Dirección de origen'],
+  rows: [
+    ['Lun 17:10:02', 'PC-ANA', 'EMPRESA\\it.admin', '10 (escritorio remoto)', 'Kerberos', '192.168.20.5 (PC-SOPORTE)'],
+    ['Mar 08:00:51', 'PC-ANA', 'EMPRESA\\ana', '2 (en el teclado)', 'Kerberos', '-'],
+    ['Mar 11:05:40', 'SRV-FICH', 'EMPRESA\\ana', '3 (red)', 'Kerberos', '192.168.20.31'],
+    ['Mar 21:44:12', 'SRV-FICH', 'EMPRESA\\it.admin', '3 (red)', 'NTLM', '192.168.20.31'],
+    ['Mar 21:47:55', 'SRV-BACKUP', 'EMPRESA\\it.admin', '3 (red)', 'NTLM', '192.168.20.31'],
+  ],
+  cls: r => r[0].startsWith('Mar 21') ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+runLab('lsass', [
+  {q: '¿Qué proceso leyó la memoria de LSASS para hacer la copia?', type: 'text', ph: 'nombre del proceso',
+   accept: a => ['rundll32', 'rundll32.exe', 'c:\\windows\\system32\\rundll32.exe'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: busca el acceso con más permisos y una DLL rara en el CallTrace.',
+   explain: '<b>rundll32.exe</b>. Es un programa de Windows que sirve para ejecutar funciones de una DLL. Aquí abre lsass.exe con acceso total y en su CallTrace aparece comsvcs.dll: es la huella que busca la regla Sigma pública «Lsass Memory Dump via Comsvcs DLL». Un binario firmado de Microsoft haciendo algo que no le toca.'},
+  {q: '¿Qué permiso (GrantedAccess) pidió sobre LSASS?', type: 'choice',
+   options: ['0x1000 (solo consultar información)', '0x1410', '0x1FFFFF (acceso total)'], correct: 2,
+   wrong: '✗ Mira la fila de rundll32.exe en la evidencia 1.',
+   explain: '<b>0x1FFFFF</b>, acceso total al proceso, que incluye leer su memoria (el permiso PROCESS_VM_READ, 0x0010). El 0x1000 de svchost o Defender solo consulta datos básicos y no lee la memoria. Ojo: no basta con el número. 0x1010 o 0x1410 también permiten leer y los piden programas legítimos; por eso se mira <i>quién</i> lo pide y desde dónde.'},
+  {q: '¿Qué DLL del CallTrace delata cómo se hizo la copia?', type: 'text', ph: 'nombre de la DLL',
+   accept: a => ['comsvcs', 'comsvcs.dll'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'En la fila de rundll32.exe, entre dbgcore.dll y rundll32.exe.',
+   explain: '<b>comsvcs.dll</b>, una DLL de Windows que trae una función para volcar la memoria de un proceso. Que salga en el CallTrace de un acceso a lsass.exe es una señal muy fiable. Para verlo, Sysmon tiene que registrar el CallTrace (viene en el evento 10).'},
+  {q: 'GoogleUpdate.exe también abrió lsass.exe con 0x1410 a las 10:22. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier proceso que abra LSASS es un ataque', 'No: es el actualizador de Chrome, firmado y en su carpeta de siempre; Microsoft lo pone como ejemplo de ruido que abre LSASS sin necesitarlo (un falso positivo que conviene documentar)', 'Sí, porque Google no debería tocar Windows'], correct: 1,
+   wrong: '✗ Mira la ruta, el usuario, la hora y si encaja con algo que hace todos los días.',
+   explain: '<b>Es ruido legítimo.</b> Muchos programas abren LSASS: Defender, svchost, actualizadores… La propia documentación de Microsoft sobre la regla ASR de LSASS cita el actualizador de Chrome. Lo que separa lo bueno de lo malo es el contexto: un binario de sistema usado de forma rara (rundll32 + comsvcs), algo que vive en Temp, permisos de lectura de memoria y un .dmp justo después.'},
+  {q: '¿Cómo se llama el archivo del volcado?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['ws.dmp', 'c:\\users\\ana\\appdata\\local\\temp\\ws.dmp'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: un archivo nuevo creado por rundll32.exe un segundo después del acceso.',
+   explain: '<b>ws.dmp</b>, en la carpeta Temp de Ana, creado por rundll32.exe a las 21:41:08 (un segundo después del Sysmon 10). Fíjate también en ws.zip dos minutos después: upd.exe lo empaqueta para sacarlo. El nombre del .dmp no tiene por qué decir «lsass»: lo que delata es quién lo crea y cuándo.'},
+  {q: '¿De qué cuenta eran las credenciales que usaron para entrar en los servidores?', type: 'text', ph: 'cuenta',
+   accept: a => ['it.admin', 'empresa\\it.admin'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 4: inicios de sesión del martes por la noche desde la IP de PC-ANA.',
+   explain: '<b>it.admin</b>. A las 21:44 y 21:47 entra por red en SRV-FICH y SRV-BACKUP desde 192.168.20.31 (PC-ANA) con NTLM, no con Kerberos: es lo típico cuando se usa un hash robado en vez de la contraseña (pass-the-hash, MITRE T1550.002).'},
+  {q: '¿Por qué estaba el hash de it.admin en la memoria del portátil de Ana?', type: 'choice',
+   options: ['Porque Ana conoce la contraseña del técnico', 'Porque el lunes it.admin entró por escritorio remoto en PC-ANA para ayudarla, y LSASS guarda las credenciales de quien inicia sesión en el equipo', 'Porque Windows copia los hashes de todos los administradores en todos los PC'], correct: 1,
+   wrong: '✗ Busca it.admin en la evidencia 4 antes del martes.',
+   explain: '<b>Por el escritorio remoto del lunes.</b> Al iniciar sesión, LSASS se queda con lo necesario para no volver a pedir la contraseña. Un administrador del dominio que entra en portátiles de usuarios deja ahí su llave. Por eso se recomiendan cuentas de soporte distintas, sin permisos en servidores, y Credential Guard (aísla los hashes NTLM y los TGT de Kerberos en LSAIso). MITRE ATT&CK: T1003.001.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Borrar ws.dmp y seguir trabajando', 'Aislar PC-ANA, cambiar ya la contraseña de it.admin y cerrar sus sesiones, y revisar qué se hizo en SRV-FICH y SRV-BACKUP', 'Desinstalar Chrome porque abrió LSASS'], correct: 1,
+   wrong: '✗ El atacante ya tiene el hash de una cuenta de administrador.',
+   explain: '<b>Contener y dejar inútil lo robado:</b> aislar el portátil, cambiar la contraseña de it.admin (el hash viejo deja de servir) y de cualquier otra cuenta que hubiera iniciado sesión en PC-ANA, revisar los dos servidores y guardar el .dmp como prueba. Luego, protección de LSA, Credential Guard y la regla ASR de LSASS.'},
+], 'N4{lsass_guarda_lo_que_entra}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
