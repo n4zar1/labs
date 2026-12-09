@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El salto de PsExec · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: un intruso saltó de PC en PC en una empresa ficticia con PsExec y una cuenta de administrador local robada. Cruza los eventos 7045 (servicio PSEXESVC), 5145 (escritura en ADMIN$), 4624 tipo 3 y el árbol de procesos, separa el PsExec legítimo del equipo de sistemas y decide qué lo habría parado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">

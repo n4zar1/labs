@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza la webshell · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: el servidor web de una tienda ficticia (IIS) abrió una consola de madrugada. Cruza Sysmon 1 (procesos), Sysmon 11 (archivos creados) y el log de IIS, encuentra la webshell, separa el ruido normal de ASP.NET y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza la webshell</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Webshell: el servidor web que abre una consola, y así lo ve el SOC».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Cerámica Alba, una tienda online ficticia (tienda.example), tiene su web en un único servidor Windows con IIS: <code>WEB-01</code>. Los clientes pueden subir una foto a su perfil. Miércoles, 08:10: el SIEM tiene una alerta de madrugada, «proceso sospechoso lanzado por el servidor web». La noche anterior, a las 02:58, el equipo de desarrollo publicó una versión nueva de la web. Te pasan lo que llegó de WEB-01.</p>
+    <p><b>Tu misión:</b> encuentra la webshell, cómo llegó, desde dónde la usaban y qué hicieron con ella. Chuleta: en IIS, las páginas las ejecuta el proceso <code>w3wp.exe</code> (cuenta <code>IIS APPPOOL\tienda</code>). Sysmon 1 es «proceso creado» (con su proceso padre), Sysmon 11 es «archivo creado» y el log de IIS guarda cada petición (método, página, IP de origen). Ojo: <code>w3wp.exe</code> también hace cosas normales.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Sysmon 1 (proceso creado) · WEB-01</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (w3wp, cmd, cuenta…)" aria-label="Buscar en los procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 11 (archivo creado) · WEB-01</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (ruta, .aspx, uploads…)" aria-label="Buscar en los archivos creados"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Log de IIS · C:\inetpub\logs\LogFiles\W3SVC1\u_ex261223.log</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (POST, IP, página…)" aria-label="Buscar en el log de IIS"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Cerámica Alba: aislar WEB-01 de la red (o sacarlo de internet) sin apagarlo, copiar la webshell y los registros como prueba antes de borrar nada, bloquear 203.0.113.45, revisar qué más hizo la cuenta IIS APPPOOL\tienda y si llegó a otros equipos, cambiar las contraseñas que vivan en ese servidor (la de la base de datos, la primera), arreglar la subida de fotos (solo imágenes de verdad, con nombre nuevo y guardadas fuera de wwwroot), quitar el permiso de ejecutar scripts en la carpeta uploads y dejar una alerta para cada consola hija de w3wp.exe. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const W3 = 'c:\\windows\\system32\\inetsrv\\w3wp.exe';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Proceso padre (ParentImage)', 'Proceso nuevo (Image)', 'Línea de comandos', 'Cuenta'],
+  rows: [
+    ['Mar 23:00:02', 'C:\\Windows\\System32\\svchost.exe', 'C:\\Windows\\System32\\cmd.exe', 'cmd.exe /c C:\\scripts\\copia_bd.bat', 'NT AUTHORITY\\SYSTEM'],
+    ['Mié 02:58:41', 'C:\\Windows\\System32\\svchost.exe', W3, 'w3wp.exe -ap "tienda"', 'IIS APPPOOL\\tienda'],
+    ['Mié 02:59:10', W3, 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe', 'csc.exe /noconfig /fullpaths @"C:\\Windows\\Microsoft.NET\\...\\Temporary ASP.NET Files\\root\\1f2a\\x5kq.cmdline"', 'IIS APPPOOL\\tienda'],
+    ['Mié 03:12:44', W3, 'C:\\Windows\\System32\\cmd.exe', 'cmd.exe /c whoami', 'IIS APPPOOL\\tienda'],
+    ['Mié 03:12:44', 'C:\\Windows\\System32\\cmd.exe', 'C:\\Windows\\System32\\whoami.exe', 'whoami', 'IIS APPPOOL\\tienda'],
+    ['Mié 03:13:20', W3, 'C:\\Windows\\System32\\cmd.exe', 'cmd.exe /c net user', 'IIS APPPOOL\\tienda'],
+    ['Mié 03:13:20', 'C:\\Windows\\System32\\cmd.exe', 'C:\\Windows\\System32\\net.exe', 'net user', 'IIS APPPOOL\\tienda'],
+    ['Mié 03:14:02', W3, 'C:\\Windows\\System32\\cmd.exe', 'cmd.exe /c type C:\\inetpub\\wwwroot\\web.config', 'IIS APPPOOL\\tienda'],
+    ['Mié 07:45:13', 'C:\\Windows\\explorer.exe', 'C:\\Program Files\\Microsoft SQL Server Management Studio\\Ssms.exe', 'Ssms.exe', 'ALBA\\admin.rosa'],
+  ],
+  cls: r => r[0] >= 'Mié 03' && r[0] < 'Mié 04' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Proceso (Image)', 'Archivo creado (TargetFilename)'],
+  rows: [
+    ['Mar 18:22:05', W3, 'C:\\inetpub\\wwwroot\\uploads\\perfil_4471.jpg'],
+    ['Mar 21:03:47', W3, 'C:\\inetpub\\wwwroot\\uploads\\perfil_4472.png'],
+    ['Mié 02:58:30', 'C:\\Windows\\System32\\robocopy.exe', 'C:\\inetpub\\wwwroot\\carrito.aspx'],
+    ['Mié 02:59:10', W3, 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\Temporary ASP.NET Files\\root\\1f2a\\App_Web_carrito.dll'],
+    ['Mié 03:11:58', W3, 'C:\\inetpub\\wwwroot\\uploads\\logo_navidad.aspx'],
+    ['Mié 03:20:31', W3, 'C:\\inetpub\\wwwroot\\uploads\\perfil_4473.jpg'],
+  ],
+  cls: r => r[2].endsWith('.aspx') && r[2].includes('uploads') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'IP de origen', 'Método', 'Página', 'Estado', 'Agente (User-Agent)'],
+  rows: [
+    ['Mié 03:05:12', '198.51.100.7', 'GET', '/index.aspx', '200', 'Mozilla/5.0 (iPhone)'],
+    ['Mié 03:08:40', '198.51.100.22', 'POST', '/contacto.aspx', '200', 'Mozilla/5.0 (Windows NT 10.0)'],
+    ['Mié 03:11:57', '203.0.113.45', 'POST', '/perfil/subir.aspx', '200', 'Mozilla/5.0 (X11; Linux)'],
+    ['Mié 03:12:43', '203.0.113.45', 'POST', '/uploads/logo_navidad.aspx', '200', 'python-requests/2.32'],
+    ['Mié 03:13:19', '203.0.113.45', 'POST', '/uploads/logo_navidad.aspx', '200', 'python-requests/2.32'],
+    ['Mié 03:14:01', '203.0.113.45', 'POST', '/uploads/logo_navidad.aspx', '200', 'python-requests/2.32'],
+    ['Mié 03:20:30', '198.51.100.31', 'POST', '/perfil/subir.aspx', '200', 'Mozilla/5.0 (Android)'],
+    ['Mié 03:20:33', '198.51.100.31', 'GET', '/uploads/perfil_4473.jpg', '200', 'Mozilla/5.0 (Android)'],
+  ],
+  cls: r => r[1] === '203.0.113.45' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('webshell', [
+  {q: '¿Cómo se llama el archivo que hace de webshell?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['logo_navidad.aspx', 'logo_navidad', 'c:\\inetpub\\wwwroot\\uploads\\logo_navidad.aspx', '/uploads/logo_navidad.aspx'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2: en la carpeta de fotos de perfil (uploads) solo debería haber imágenes.',
+   explain: '<b>logo_navidad.aspx</b>. Está en <code>uploads</code>, la carpeta de las fotos de perfil, pero no es una foto: es una página .aspx, y IIS ejecuta las .aspx. Se llama «logo» para pasar desapercibida, pero el nombre da igual: lo que la delata es la extensión y el sitio.'},
+  {q: '¿Qué proceso abrió las consolas (cmd.exe) de madrugada?', type: 'choice',
+   options: ['svchost.exe', 'w3wp.exe, el proceso de IIS que ejecuta las páginas', 'explorer.exe'], correct: 1,
+   wrong: '✗ Mira la columna ParentImage de las filas de cmd.exe de las 03:12 a las 03:14.',
+   explain: '<b>w3wp.exe</b>. Un servidor web que abre cmd.exe es la huella típica de una webshell: la página recibe la orden y se la pasa a la consola. Es lo que busca la regla Sigma pública «Suspicious Process By Web Server Process» (MITRE ATT&CK T1505.003).'},
+  {q: 'A las 02:59 w3wp.exe también lanzó csc.exe y creó una DLL en «Temporary ASP.NET Files». ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier hijo de w3wp.exe es un ataque', 'No: es ASP.NET compilando la página nueva justo después de que desarrollo publicara la versión de las 02:58 (un falso positivo conocido que conviene excluir con cuidado)', 'Sí, porque es de madrugada'], correct: 1,
+   wrong: '✗ Lee el caso: ¿qué pasó a las 02:58? Y mira qué archivo compila.',
+   explain: '<b>Es legítimo.</b> ASP.NET compila las páginas la primera vez que se piden, y para eso w3wp.exe lanza csc.exe y deja una DLL en «Temporary ASP.NET Files». Pasa justo después de cada despliegue (robocopy copió carrito.aspx a las 02:58). Por eso la alerta buena mira qué hijo es: cmd, powershell, whoami o net, no cualquier proceso.'},
+  {q: '¿Desde qué IP mandaban las órdenes a la webshell?', type: 'text', ph: 'IP',
+   accept: a => norm(a).replace(/\s/g, '') === '203.0.113.45',
+   hint: 'Evidencia 3: busca las peticiones a la webshell.',
+   explain: '<b>203.0.113.45</b>. Tres POST a /uploads/logo_navidad.aspx a las 03:12:43, 03:13:19 y 03:14:01, un segundo antes de cada cmd.exe de la evidencia 1. Y el agente es python-requests: un script, no una persona con su navegador.'},
+  {q: '¿Por qué página de la web subió el archivo?', type: 'text', ph: 'página',
+   accept: a => ['/perfil/subir.aspx', 'perfil/subir.aspx', 'subir.aspx', '/perfil/subir'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: ¿qué pidió esa IP justo antes de que se creara el archivo (03:11:58)?',
+   explain: '<b>/perfil/subir.aspx</b>, la subida de la foto de perfil, a las 03:11:57; un segundo después, Sysmon 11 enseña el .aspx nuevo en uploads. La subida aceptó un archivo que no era una imagen y lo guardó con su nombre, dentro de wwwroot, en una carpeta donde se ejecutan scripts. Tres fallos juntos.'},
+  {q: 'Con whoami, net user y type web.config, ¿qué buscaba?', type: 'choice',
+   options: ['Reconocimiento: saber con qué cuenta corre, qué usuarios hay y leer la configuración de la web, donde suele estar la contraseña de la base de datos', 'Estaba actualizando el servidor', 'Nada: son órdenes de prueba sin importancia'], correct: 0,
+   wrong: '✗ Piensa qué te dice cada orden sobre el servidor.',
+   explain: '<b>Reconocimiento.</b> whoami: «¿quién soy aquí?» (IIS APPPOOL\\tienda). net user: las cuentas del equipo. type web.config: el archivo de configuración de la web, donde muchas veces está la cadena de conexión a la base de datos con su contraseña. Es el paso previo a robar datos o moverse a otro equipo.'},
+  {q: '¿Qué evento de Sysmon te dice que apareció un archivo nuevo en la carpeta de la web?', type: 'choice',
+   options: ['1', '3', '11'], correct: 2,
+   wrong: '✗ El 1 es proceso creado y el 3 conexión de red.',
+   explain: '<b>Sysmon 11</b> (FileCreate): proceso, ruta y hora del archivo creado. Una alerta útil: cualquier .aspx, .ashx, .asmx o .php nuevo dentro de una carpeta de subidas. En Windows sin Sysmon, la auditoría de objetos (4663) puede dar algo parecido, con más ruido.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Borrar logo_navidad.aspx y olvidarlo', 'Aislar WEB-01 sin apagarlo, guardar como prueba la webshell y los registros, bloquear 203.0.113.45 y cambiar la contraseña de la base de datos que aparece en web.config', 'Reiniciar IIS para cortar la conexión'], correct: 1,
+   wrong: '✗ Si solo borras el archivo, pierdes la prueba y el agujero (la subida) sigue abierto; y ya leyó web.config.',
+   explain: '<b>Contener y conservar:</b> aislar el servidor, guardar pruebas antes de tocar nada, bloquear la IP, dar por robada la contraseña de web.config y cambiarla, revisar si hizo más cosas y, después, arreglar la subida (solo imágenes de verdad, nombre nuevo, fuera de wwwroot) y quitar la ejecución de scripts en uploads.'},
+], 'N4{w3wp_no_abre_consolas}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
