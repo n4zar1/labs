@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza el driver que apagó el EDR · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: el EDR de un portátil de una empresa ficticia dejó de reportar a las 03:12. Cruza Sysmon 6, el evento 7045 y la consola del EDR, encuentra el driver vulnerable firmado (BYOVD), separa el driver legítimo de la ventana de parches y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza el driver que apagó el EDR</h1>
+  <p class="lede">Medio · ~15 min · Basado en el vídeo «BYOVD: traen su propio driver vulnerable para apagar tu antivirus».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Gestoría Robles, una empresa ficticia. Madrugada del lunes 28. A las 03:52 el servidor de archivos empieza a llenarse de documentos renombrados a <code>.locked</code>, y la consola del EDR no ha dado ni una alerta. Lo raro: el portátil de contabilidad, <code>PC-CONTA-07</code>, lleva callado desde las 03:12. Te pasan lo que llegó de ese equipo antes de que se callara.</p>
+    <p><b>Tu misión:</b> descubre qué apagó el EDR, cómo entró en el kernel y cuándo. Chuleta: <b>BYOVD</b> (Bring Your Own Vulnerable Driver) es cuando un atacante que ya es administrador instala un driver legítimo y <b>firmado</b>, pero con un fallo conocido, y lo usa desde el kernel para matar el EDR. Sysmon 6 es «driver cargado» (con su firma y su hash); el evento 7045 del registro Sistema es «se instaló un servicio» (los drivers se cargan como servicios de tipo kernel). <a href="https://www.loldrivers.io/" rel="noopener">loldrivers.io</a> es el catálogo público de drivers vulnerables. Ojo: en la empresa hubo una ventana de parches esa noche.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Sysmon 6 (driver cargado) · PC-CONTA-07</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (sys, Temp, Contoso…)" aria-label="Buscar en los drivers"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sistema 7045 (servicio instalado) · PC-CONTA-07</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (servicio, ruta, tipo…)" aria-label="Buscar en los servicios"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Consola del EDR · latidos y alertas</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (equipo, evento…)" aria-label="Buscar en la consola"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Hashes buscados en LOLDrivers (simulado)</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (hash, driver…)" aria-label="Buscar en los hashes"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Gestoría Robles: aislar PC-CONTA-07 desde la red (el switch o el cortafuegos, porque el EDR ya no obedece) sin apagarlo, guardar la memoria y los registros, cortar el acceso de ese equipo al servidor de archivos, buscar el hash de ctsio64.sys y el servicio «ctsio» en el resto de equipos, bloquear ese hash con App Control, dar por comprometida la cuenta de administrador que lo instaló y, en todos los equipos, activar la integridad de memoria y la lista de bloqueo de drivers vulnerables de Microsoft. Y una alerta nueva: «EDR sin señal más de 5 minutos». Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, drivers, hashes e IPs ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const DRV = 'C:\\Windows\\System32\\drivers\\';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Driver (ImageLoaded)', '¿Firmado?', 'Firmante (Signature)', 'Estado de la firma', 'SHA256 (inicio)'],
+  rows: [
+    ['00:01:12', DRV + 'ndis.sys', 'true', 'Microsoft Windows', 'Valid', '4C1E…A7D2'],
+    ['00:01:12', DRV + 'tcpip.sys', 'true', 'Microsoft Windows', 'Valid', '9B07…31FE'],
+    ['02:05:41', 'C:\\Windows\\Temp\\FabrikamGfx\\fgfx_inst.sys', 'true', 'Fabrikam Graphics Inc.', 'Valid', 'E2A9…0C44'],
+    ['02:06:03', DRV + 'fgfx64.sys', 'true', 'Fabrikam Graphics Inc.', 'Valid', '71D3…B9A0'],
+    ['03:11:05', 'C:\\ProgramData\\Contoso\\ctsio64.sys', 'true', 'Contoso Hardware Ltd.', 'Valid', 'A3F0…5E19'],
+    ['03:20:44', DRV + 'usbstor.sys', 'true', 'Microsoft Windows', 'Valid', '0D8C…72B1'],
+  ],
+  cls: r => r[1].includes('ProgramData') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Servicio', 'Ruta (ImagePath)', 'Tipo', 'Inicio', 'Cuenta'],
+  rows: [
+    ['02:05:39', 'FabrikamGfxInst', 'C:\\Windows\\Temp\\FabrikamGfx\\fgfx_inst.sys', 'controlador en modo kernel', 'a petición', 'LocalSystem'],
+    ['02:06:01', 'fgfx64', DRV + 'fgfx64.sys', 'controlador en modo kernel', 'arranque del sistema', 'LocalSystem'],
+    ['02:07:15', 'FabrikamUpdater', 'C:\\Program Files\\Fabrikam\\updater.exe', 'servicio en modo usuario', 'automático', 'LocalSystem'],
+    ['03:10:58', 'ctsio', 'C:\\ProgramData\\Contoso\\ctsio64.sys', 'controlador en modo kernel', 'a petición', 'LocalSystem'],
+  ],
+  cls: r => r[1] === 'ctsio' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Equipo', 'Evento'],
+  rows: [
+    ['01:00:00', 'Todos', 'Ventana de parches 02:00–02:30 · aviso de IT (ticket CHG-2291: driver gráfico Fabrikam)'],
+    ['02:31:40', 'PC-CONTA-07', 'Latido OK · agente 8.4.1'],
+    ['03:09:12', 'PC-CONTA-07', 'Inicio de sesión interactivo · cuenta admin.soporte'],
+    ['03:11:41', 'PC-CONTA-07', 'Latido OK · agente 8.4.1'],
+    ['03:12:41', 'PC-CONTA-07', 'Sin latido'],
+    ['03:17:41', 'PC-RECEPCION', 'Latido OK · agente 8.4.1'],
+    ['03:17:41', 'SRV-ARCHIVOS', 'Latido OK · agente 8.4.1'],
+    ['03:52:10', 'SRV-ARCHIVOS', '1.240 archivos renombrados a .locked por SMB desde 192.168.10.47 (PC-CONTA-07)'],
+  ],
+  cls: r => r[1] === 'PC-CONTA-07' && r[0] >= '03:09' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['SHA256 (inicio)', 'Driver', 'Resultado'],
+  rows: [
+    ['E2A9…0C44', 'fgfx_inst.sys', 'Sin coincidencias'],
+    ['71D3…B9A0', 'fgfx64.sys', 'Sin coincidencias'],
+    ['A3F0…5E19', 'ctsio64.sys', 'COINCIDE · driver vulnerable · categoría «vulnerable driver» · usado para matar EDR'],
+  ],
+  cls: r => r[2].startsWith('COINCIDE') ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+runLab('byovd', [
+  {q: '¿Qué driver usó el atacante para apagar el EDR?', type: 'text', ph: 'nombre del archivo .sys',
+   accept: a => ['ctsio64', 'ctsio64.sys', 'c:\\programdata\\contoso\\ctsio64.sys'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Cruza la evidencia 1 con la 4: ¿qué hash coincide en LOLDrivers?',
+   explain: '<b>ctsio64.sys</b>. Su hash coincide en LOLDrivers como driver vulnerable, se cargó a las 03:11:05 y a los pocos segundos el EDR dejó de latir. La regla Sigma pública «Vulnerable Driver Load» hace justo esto: compara el hash de cada Sysmon 6 con la lista de LOLDrivers.'},
+  {q: '¿Desde qué carpeta se cargó?', type: 'text', ph: 'ruta de la carpeta',
+   accept: a => { const n = norm(a).replace(/\s/g, '').replace(/\\+$/, ''); return ['c:\\programdata\\contoso', 'programdata\\contoso', 'c:\\programdata', 'programdata'].includes(n); },
+   hint: 'Mira la columna ImageLoaded o ImagePath.',
+   explain: '<b>C:\\ProgramData\\Contoso</b>. Los drivers de verdad viven en C:\\Windows\\System32\\drivers. Un .sys que se carga desde ProgramData, Temp o la carpeta de un usuario merece una alerta (la regla Sigma «Driver Load From A Temporary Directory» va por ahí).'},
+  {q: 'El driver estaba firmado y su firma era válida. ¿Por qué es eso un problema?', type: 'choice',
+   options: ['No lo es: si está firmado, es seguro', 'Porque Windows carga drivers firmados: el atacante trae uno legítimo pero con un fallo conocido y lo usa desde el kernel (eso es BYOVD)', 'Porque la firma estaba caducada'], correct: 1,
+   wrong: '✗ Fíjate en «Valid» en la columna de estado de la firma: aun así era malo.',
+   explain: '<b>Firmado no es lo mismo que seguro.</b> Windows exige firma para entrar en el kernel, y el driver la tiene. El fallo está en lo que el driver deja hacer: con él, un proceso puede matar a otros desde el kernel, también al EDR. MITRE lo cuenta en T1068 (BYOVD) y T1562.001 (desactivar defensas).'},
+  {q: '¿Qué número de evento del registro Sistema avisa de que se instaló un servicio (y un driver)?', type: 'text', ph: 'número',
+   accept: a => norm(a).replace(/\s/g, '') === '7045',
+   hint: 'Mira el título de la evidencia 2.',
+   explain: '<b>7045</b>. Los drivers se cargan como servicios de tipo «controlador en modo kernel». Un 7045 de tipo kernel con el .sys fuera de System32\\drivers, seguido de un Sysmon 6, es la pareja que delata un BYOVD (en Sysmon también se ve con el evento 13 en la clave Services\\…\\ImagePath).'},
+  {q: 'A las 02:05 se cargó fgfx_inst.sys desde C:\\Windows\\Temp. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: un driver desde Temp siempre es malo', 'No: es el instalador del driver gráfico de la ventana de parches (ticket CHG-2291), firmado, sin coincidencias en LOLDrivers, y el EDR siguió latiendo después', 'Sí, porque es de modo kernel'], correct: 1,
+   wrong: '✗ Cruza la hora con la evidencia 3 y su hash con la 4.',
+   explain: '<b>Es legítimo.</b> Muchos instaladores desempaquetan su driver en Temp: por eso la regla de Temp tiene falsos positivos. Lo que lo separa del ataque es el contexto: ventana de parches avisada, hash limpio y el EDR sano a las 02:31. El de las 03:11 lo hizo una cuenta de soporte a deshoras, desde ProgramData, con hash conocido, y el EDR se calló.'},
+  {q: '¿A qué hora llegó el último latido del EDR de PC-CONTA-07?', type: 'text', ph: 'hh:mm:ss',
+   accept: a => ['03:11:41', '03:11', '3:11:41', '3:11'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: filtra por PC-CONTA-07.',
+   explain: '<b>03:11:41</b>, 36 segundos después de cargar el driver. A las 03:12:41 ya no hubo latido. Un equipo que deja de reportar justo después de un driver nuevo es la tercera señal: por eso conviene una alerta de «EDR sin señal».'},
+  {q: '¿Qué habría impedido que ese driver se cargara?', type: 'choice',
+   options: ['Cambiar la contraseña del wifi', 'La integridad de memoria (HVCI) con la lista de bloqueo de drivers vulnerables de Microsoft, o una política de App Control que bloquee ese hash', 'Desinstalar el navegador'], correct: 1,
+   wrong: '✗ Piensa en lo que decide qué drivers entran en el kernel.',
+   explain: '<b>La lista de bloqueo de drivers vulnerables</b> (Seguridad de Windows → Seguridad del dispositivo → Aislamiento del núcleo). Viene activada por defecto en Windows 11 desde la actualización de 2022 y se aplica también con la integridad de memoria. Microsoft avisa de que no bloquea todos: por eso se suma App Control y la alerta por rutas raras.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Esperar a que el EDR vuelva a conectar', 'Aislar PC-CONTA-07 desde la red sin apagarlo (el EDR ya no obedece), cortar su acceso al servidor de archivos, guardar pruebas y buscar el mismo hash y servicio en los demás equipos', 'Reinstalar el antivirus y seguir'], correct: 1,
+   wrong: '✗ El ransomware ya está cifrando por SMB desde ese portátil: hay que cortarlo ya.',
+   explain: '<b>Contener desde fuera:</b> con el EDR muerto, el aislamiento se hace en el switch o el cortafuegos. Luego pruebas (memoria y registros), buscar el hash de ctsio64.sys en toda la red, bloquearlo con App Control y dar por comprometida la cuenta admin.soporte.'},
+], 'N4{firmado_no_es_seguro}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
