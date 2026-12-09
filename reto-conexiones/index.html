@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto SOC: el programa que llama a casa · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: seis conexiones de red de un PC (Sysmon, evento 3) y una es un programa que llama a casa cada minuto. Cruza programa, carpeta, destino y horas, y encuéntralo.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}pre.code{margin:0;padding:16px 18px;overflow:auto;font:500 14px/1.6 var(--mono);color:var(--fg2)}pre.code b{color:var(--alert);font-weight:700}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-academia" href="https://academiaciber.com">Academia</a></nav>
+  </header>
+
+  <h1>Reto SOC: el programa que llama a casa</h1>
+  <p class="lede">Fácil · ~10 min · Basado en el vídeo «Una de estas seis conexiones es un intruso. Tienes diez segundos».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Gestoría Ribera, una empresa ficticia. Son las 03:14 y estás de guardia en el SOC. El equipo de contabilidad <code>PC-CONTA-07</code> (usuaria <code>laura</code>) tiene Sysmon con el evento 3 (conexiones de red) activado. Agrupas las conexiones de la última hora por programa y destino y te quedan seis: son las seis del vídeo. Una es un programa que llama a casa cada minuto para pedir órdenes (un <i>beacon</i>).</p>
+    <p><b>Tu misión:</b> encuéntralo y explica por qué las otras cinco son normales. El método del analista: la hora, la regularidad, una IP sin nombre o una carpeta de usuario, por separado, no prueban nada. Cruza las columnas.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Las seis conexiones · PC-CONTA-07 · 09/12 03:14 (horas en UTC, como las da Sysmon)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (programa, destino, puerto…)" aria-label="Buscar en las conexiones"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Intervalo entre conexiones (calculado de la evidencia 1)</h3><span class="tools"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Lo que sabe informática (inventario y notas)</h3></div>
+    <pre class="code">agente.exe      C:\Program Files\Copia\   Copia de seguridad nocturna al servidor 10.0.5.20 (puerto 10005).
+                Programada a las 03:00 todos los días. Abre varias conexiones seguidas al empezar.
+chat.exe        C:\Program Files\ChatEmpresa\   Chat interno. Manda una señal de vida al servidor
+                chat.empresa.example cada 30 s mientras el PC está encendido.
+OneDrive.exe    Instalación por usuario (por defecto): C:\Users\&lt;usuario&gt;\AppData\Local\Microsoft\OneDrive\
+svchost.exe     Windows Update / Optimización de distribución: descarga de redes de distribución (CDN);
+                Sysmon a menudo no resuelve su nombre (DestinationHostname vacío).
+msupdate.exe    No está en el inventario.</pre>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Sysmon, evento 3, de la conexión 4 (la última de las tres)</h3></div>
+    <pre class="code">Sysmon 3 · Network connection detected · PC-CONTA-07
+  UtcTime:             2026-12-09 03:13:07.412
+  Image:               C:\Users\laura\AppData\Roaming\Microsoft\<b>msupdate.exe</b>
+  User:                RIBERA\laura
+  Protocol:            tcp
+  Initiated:           true
+  SourceIp:            10.0.3.57
+  DestinationIp:       <b>203.0.113.47</b>
+  DestinationHostname: (vacío)
+  DestinationPort:     <b>8443</b></pre>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p><b>La solución, entera.</b> El intruso es la <b>conexión 4</b>, <code>msupdate.exe</code>. Llama a <code>203.0.113.47:8443</code> cada <b>60 segundos exactos</b> (03:11:07, 03:12:07, 03:13:07), desde la carpeta <code>AppData\Roaming</code> de Laura (donde cualquier programa del usuario puede escribir sin permisos de administrador), a una IP sin nombre, por un puerto poco habitual y con un nombre que suena a Microsoft pero que no está en el inventario. Ninguna columna sola bastaba: lo delata el cruce. Es un <i>beacon</i>: el programa malicioso «llama a casa» a su servidor de mando y control (C2) cada cierto tiempo para pedir órdenes. Técnica <b>T1071.001</b> de MITRE ATT&amp;CK (Application Layer Protocol: Web Protocols, táctica Command and Control).</p>
+    <p><b>Los despistes.</b> El 2 (<code>agente.exe</code>) conecta de madrugada y en ráfaga, pero es la copia de seguridad de las 03:00 a un servidor interno. El 5 (<code>chat.exe</code>) es tan regular como el intruso (cada 30 s), pero es el chat de la empresa, en <code>Program Files</code> y hacia su dominio. El 3 (<code>svchost.exe</code>) va a una IP sin nombre, pero sale de System32 y sus horas son irregulares, como una descarga de Windows Update. El 6 (OneDrive) está en AppData, pero ahí se instala por defecto y sus horas son irregulares. El 1 es una pestaña de Chrome abierta.</p>
+    <p><b>Ojo en la vida real:</b> muchos beacons añaden un «jitter» (un retraso aleatorio, p. ej. 60 s ± 20 %) para no ser tan exactos. Por eso se mira la regularidad estadística de muchas conexiones (no solo tres) y siempre se cruza con el programa, la carpeta y el destino.</p>
+    <p><b>Lo que haría el analista:</b> aislar <code>PC-CONTA-07</code> de la red sin apagarlo, bloquear <code>203.0.113.47</code> en el cortafuegos y el proxy, guardar <code>msupdate.exe</code> y su hash, buscar en todos los equipos conexiones a esa IP y el mismo archivo (Sysmon 1 dirá quién lo lanzó y Sysmon 11 cuándo se creó), y cambiar las contraseñas de Laura.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, equipo, usuaria, IPs (rangos de documentación) y dominios (.example) ficticios; nada sale de tu navegador. Practica solo en sistemas propios o con permiso. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['#', 'Programa (Image)', 'Destino', 'Puerto', 'Tres últimas (UTC)'],
+  rows: [
+    ['1', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'noticias.example', '443', '03:09:58 · 03:10:01 · 03:12:44'],
+    ['2', 'C:\\Program Files\\Copia\\agente.exe', '10.0.5.20', '10005', '03:00:00 · 03:00:01 · 03:00:01'],
+    ['3', 'C:\\Windows\\System32\\svchost.exe', '198.51.100.23', '443', '02:41:16 · 03:02:09 · 03:07:52'],
+    ['4', 'C:\\Users\\laura\\AppData\\Roaming\\Microsoft\\msupdate.exe', '203.0.113.47', '8443', '03:11:07 · 03:12:07 · 03:13:07'],
+    ['5', 'C:\\Program Files\\ChatEmpresa\\chat.exe', 'chat.empresa.example', '443', '03:12:00 · 03:12:30 · 03:13:00'],
+    ['6', 'C:\\Users\\laura\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe', 'onedrive.example', '443', '03:04:12 · 03:08:37 · 03:13:05'],
+  ],
+  filters: [{el: $('q1'), test: q()}],
+});
+makeTable({
+  el: $('ev2'),
+  cols: ['#', 'Programa', 'Intervalos', '¿Regular?'],
+  rows: [
+    ['1', 'chrome.exe', '3 s · 2 min 43 s', 'No'],
+    ['2', 'agente.exe', '1 s · 0 s', 'Ráfaga (empieza la copia)'],
+    ['3', 'svchost.exe', '20 min 53 s · 5 min 43 s', 'No'],
+    ['4', 'msupdate.exe', '60 s · 60 s', 'Sí'],
+    ['5', 'chat.exe', '30 s · 30 s', 'Sí'],
+    ['6', 'OneDrive.exe', '4 min 25 s · 4 min 28 s', 'Casi (sincroniza)'],
+  ],
+  filters: [],
+});
+
+const n = a => norm(a).replace(/\s/g, '');
+runLab('reto-conexiones', [
+  {q: '¿Qué conexión es el intruso? (número del 1 al 6)', type: 'text', ph: 'número',
+   accept: a => ['4', 'el4', 'la4', 'conexion4', 'cuatro'].includes(n(a)),
+   hint: 'Hay dos conexiones regulares (evidencia 2). ¿Cuál de las dos no está en el inventario (evidencia 3)?',
+   explain: '<b>La 4, msupdate.exe.</b> Es la única que junta todo: carpeta de usuario, IP sin nombre, puerto raro, programa fuera del inventario y un reloj exacto. Ahora vamos a demostrarlo pieza a pieza.'},
+  {q: '¿Cada cuántos segundos llama a casa?', type: 'text', ph: 'segundos',
+   accept: a => ['60', '60s', '60segundos', 'unminuto', '1minuto', 'cadaminuto', 'sesenta'].includes(n(a)),
+   hint: 'Resta sus horas: 03:11:07, 03:12:07, 03:13:07.',
+   explain: '<b>60 s.</b> Una persona no navega con esa precisión: es un programa con un temporizador. A eso se le llama <i>beacon</i>.'},
+  {q: '¿A qué IP y puerto se conecta?', type: 'text', ph: 'IP:puerto',
+   accept: a => n(a).includes('203.0.113.47') && n(a).includes('8443'),
+   hint: 'Evidencia 4: DestinationIp y DestinationPort.',
+   explain: '<b>203.0.113.47:8443.</b> Sin nombre de dominio y por un puerto alternativo a 443. Es el dato que se bloquea en el cortafuegos y se busca en el resto de equipos.'},
+  {q: 'La conexión 5 (chat.exe) también es regular, cada 30 s. ¿Por qué no es el intruso?', type: 'choice',
+   options: ['Porque 30 s es más rápido que 60 s', 'Porque es el chat de la empresa: está en el inventario, en Program Files y conecta a su dominio', 'Porque los programas regulares nunca son malos'], correct: 1,
+   wrong: '✗ Que se repita no prueba nada ni para bien ni para mal: mira la evidencia 3.',
+   explain: '<b>La regularidad sola no basta.</b> Muchos programas legítimos mandan señales de vida (chat, antivirus, actualizaciones). Lo que cuenta es quién lo hace y hacia dónde.'},
+  {q: 'La conexión 2 sale de madrugada y en ráfaga. ¿Por qué es normal?', type: 'choice',
+   options: ['Porque es la copia de seguridad programada a las 03:00 hacia un servidor interno', 'Porque de madrugada no trabaja nadie', 'Porque el puerto 10005 es seguro'], correct: 0,
+   wrong: '✗ Revisa el inventario (evidencia 3).',
+   explain: '<b>La hora sola no basta.</b> Las copias, las actualizaciones y los antivirus trabajan de noche precisamente para no molestar.'},
+  {q: 'La conexión 6 (OneDrive) sale de AppData, como el intruso. ¿Por qué no es sospechosa?', type: 'choice',
+   options: ['Porque todo lo que hay en AppData es seguro', 'Porque OneDrive se instala por defecto en la carpeta de cada usuario y sus horas son irregulares', 'Porque se llama OneDrive'], correct: 1,
+   wrong: '✗ En AppData también se esconden programas maliciosos (mira la 4).',
+   explain: '<b>Una carpeta de usuario tampoco basta.</b> La instalación por usuario de OneDrive va a <code>AppData\\Local\\Microsoft\\OneDrive</code>. La del intruso, en <code>AppData\\Roaming</code>, no corresponde a nada del inventario.'},
+  {q: '¿Qué número de evento de Sysmon registra las conexiones de red?', type: 'text', ph: 'número',
+   accept: a => ['3', 'evento3', 'eventid3', 'tres'].includes(n(a)),
+   hint: 'Evidencia 4, primera línea.',
+   explain: '<b>Sysmon 3</b> (Network connection). Ojo: viene <b>desactivado por defecto</b>; hay que activarlo en la configuración de Sysmon, normalmente con filtros para no llenar el registro. En casa, <code>netstat -ano</code> o TCPView (Sysinternals) te enseñan qué programa tiene cada conexión abierta.'},
+  {q: '¿Qué técnica de MITRE ATT&CK describe un programa que habla con su servidor de mando por HTTPS para pedir órdenes?', type: 'choice',
+   options: ['T1071.001 · Application Layer Protocol: Web Protocols', 'T1110 · Brute Force', 'T1053.005 · Scheduled Task'], correct: 0,
+   wrong: '✗ Piensa en «mando y control» por la web.',
+   explain: '<b>T1071.001</b>, táctica Command and Control (TA0011). Se camufla entre el tráfico web normal; por eso la pista es el patrón (regularidad, destino, programa), no el protocolo.'},
+  {q: '¿Qué haces primero?', type: 'choice',
+   options: ['Borrar msupdate.exe y seguir trabajando', 'Aislar PC-CONTA-07 sin apagarlo, bloquear 203.0.113.47 y buscar esa IP y ese archivo en el resto de equipos', 'Apagar el servidor de copias'], correct: 1,
+   wrong: '✗ Borrar el archivo no te dice cómo entró ni si hay más equipos llamando a la misma IP.',
+   explain: '<b>Contener primero.</b> Aislar el equipo (sin apagarlo, para no perder pruebas), bloquear la IP en cortafuegos y proxy, guardar el ejecutable y su hash, buscarlo en toda la empresa y cambiar las contraseñas de Laura.'},
+], 'N4{llama_a_casa_cada_60s}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

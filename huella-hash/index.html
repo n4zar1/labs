@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La huella que abre puertas · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: alguien abrió los despachos de una empresa ficticia sin saber ninguna contraseña (pass-the-hash). Cruza los eventos 4624 con NTLM, el tipo 9 del equipo de origen y el inventario, separa lo legítimo y decide qué lo habría parado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>La huella que abre puertas</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «No sabía tu contraseña. Y aun así abrí todos los despachos de tu empresa».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Orvia, una empresa ficticia de una planta: recepción, contabilidad, ventas, RR. HH., dirección y la sala de servidores. Jueves, 08:30: el antivirus de varios puestos avisa de herramientas raras y el controlador de dominio tiene una cuenta de administrador nueva. Nadie ha cambiado ni filtrado ninguna contraseña. Te pasan lo que llegó al SIEM.</p>
+    <p><b>Tu misión:</b> descubre desde dónde se movió, con qué y cómo llegó hasta los servidores sin saber ninguna contraseña. Chuleta: en el evento <code>4624</code> el <i>tipo 2</i> es un inicio de sesión en el propio equipo, el <i>tipo 3</i> por red y el <i>tipo 9</i> (NewCredentials) significa que un programa usa otra identidad solo para conectarse a la red. El <i>paquete</i> dice si se autenticó con Kerberos o con NTLM. Ojo: hay aparatos antiguos que solo saben NTLM.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Evento 4624 (inicio de sesión correcto) · todos los equipos, copia en el SIEM</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (equipo, cuenta, NTLM…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Registro de Seguridad · RECEPCION-07 (el propio portátil)</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (ID, tipo, proceso…)" aria-label="Buscar en el registro de RECEPCION-07"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Inventario de equipos (consola de gestión)</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (equipo, LAPS…)" aria-label="Buscar en el inventario"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Orvia: aislar RECEPCION-07; deshabilitar y cambiar la contraseña de <code>juan.admin</code> (y revisar la cuenta nueva del controlador de dominio); cambiar la clave del administrador local en todos los equipos y activar Windows LAPS para que cada uno tenga la suya; activar Credential Guard en los puestos que lo admitan; que el administrador del dominio use una cuenta aparte y solo en servidores; limitar NTLM y dejar una alerta para los 4624 por red con NTLM de puesto a puesto. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y hashes ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Equipo (destino)', 'Tipo', 'Paquete', 'Cuenta', 'Origen'],
+  rows: [
+    ['Mié 09:02:11', 'FS-01', '3 (red)', 'Kerberos', 'ORVIA\\marta', 'VENTAS-03 (10.20.0.33)'],
+    ['Mié 10:15:40', 'FS-01', '3 (red)', 'NTLM', 'ORVIA\\svc-escaner', 'SCAN-01 (10.20.0.90)'],
+    ['Mié 12:31:07', 'FS-01', '3 (red)', 'NTLM', 'ORVIA\\svc-escaner', 'SCAN-01 (10.20.0.90)'],
+    ['Mié 17:40:22', 'DIR-01', '2 (en el equipo)', 'Kerberos', 'ORVIA\\juan.admin', '-'],
+    ['Jue 03:01:15', 'RRHH-04', '3 (red)', 'NTLM', 'RRHH-04\\Administrador', 'RECEPCION-07 (10.20.0.47)'],
+    ['Jue 03:04:02', 'CONTA-02', '3 (red)', 'NTLM', 'CONTA-02\\Administrador', 'RECEPCION-07 (10.20.0.47)'],
+    ['Jue 03:06:48', 'VENTAS-03', '3 (red)', 'NTLM', 'VENTAS-03\\Administrador', 'RECEPCION-07 (10.20.0.47)'],
+    ['Jue 03:08:30', 'DIR-01', '3 (red)', 'NTLM', 'DIR-01\\Administrador', 'RECEPCION-07 (10.20.0.47)'],
+    ['Jue 03:15:56', 'SRV-DC01', '3 (red)', 'NTLM', 'ORVIA\\juan.admin', 'RECEPCION-07 (10.20.0.47)'],
+    ['Jue 08:05:12', 'FS-01', '3 (red)', 'NTLM', 'ORVIA\\svc-escaner', 'SCAN-01 (10.20.0.90)'],
+  ],
+  cls: r => r[5].startsWith('RECEPCION-07') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'ID', 'Qué dice', 'Tipo', 'Proceso de inicio', 'Cuenta (identidad para la red)'],
+  rows: [
+    ['Mié 08:58:03', '4624', 'Inicio de sesión correcto', '2 (en el equipo)', 'User32', 'ORVIA\\recepcion'],
+    ['Jue 02:57:41', '4624', 'Inicio de sesión correcto', '9 (NewCredentials)', 'seclogo', 'ORVIA\\recepcion → red: Administrador'],
+    ['Jue 03:14:09', '4624', 'Inicio de sesión correcto', '9 (NewCredentials)', 'seclogo', 'ORVIA\\recepcion → red: ORVIA\\juan.admin'],
+  ],
+  cls: r => r[3].startsWith('9') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Equipo', 'Uso', 'Clave del admin local', 'Windows LAPS', 'Credential Guard'],
+  rows: [
+    ['RECEPCION-07', 'Portátil de recepción', 'cambiada 14/03/2024', 'No', 'No'],
+    ['CONTA-02', 'Puesto de contabilidad', 'cambiada 14/03/2024', 'No', 'No'],
+    ['VENTAS-03', 'Puesto de ventas', 'cambiada 14/03/2024', 'No', 'No'],
+    ['RRHH-04', 'Puesto de RR. HH.', 'cambiada 14/03/2024', 'No', 'No'],
+    ['DIR-01', 'Portátil de dirección', 'cambiada 14/03/2024', 'No', 'No'],
+    ['SCAN-01', 'Impresora multifunción (2016), escanea a carpeta', '-', '-', '-'],
+    ['SRV-DC01', 'Controlador de dominio', '-', '-', '-'],
+  ],
+  cls: r => r[3] === 'No' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('huella-hash', [
+  {q: '¿Desde qué equipo salen los inicios de sesión de madrugada en los demás puestos?', type: 'text', ph: 'nombre del equipo',
+   accept: a => norm(a).replace(/\s/g, '') === 'recepcion-07',
+   hint: 'Evidencia 1: mira la columna Origen del jueves de madrugada.',
+   explain: '<b>RECEPCION-07</b>, el portátil de recepción. Entre las 03:01 y las 03:15 se conecta por red a cinco equipos. Un portátil de recepción no administra otros puestos: ese «de puesto a puesto» es lo primero que llama la atención.'},
+  {q: '¿Con qué paquete de autenticación entra en esos equipos?', type: 'choice',
+   options: ['Kerberos', 'NTLM', 'Con la contraseña escrita en claro'], correct: 1,
+   wrong: '✗ Mira la columna Paquete de esas filas.',
+   explain: '<b>NTLM.</b> Con NTLM, para demostrar quién eres basta con la huella (el hash) de la contraseña, no la contraseña. Por eso se puede entrar sin saberla: es el pass-the-hash (MITRE ATT&CK T1550.002).'},
+  {q: '¿Qué cuenta usa para entrar en RRHH-04, CONTA-02, VENTAS-03 y DIR-01?', type: 'text', ph: 'cuenta',
+   accept: a => ['administrador', 'administrator', 'adminlocal', 'administradorlocal'].includes(norm(a).replace(/\s/g, '').replace(/^.*\\/, '')),
+   hint: 'Fíjate en lo que va después de la barra: es la misma en los cuatro.',
+   explain: '<b>Administrador</b>, la cuenta local de cada equipo. Una sola huella le sirve para los cuatro porque el inventario (evidencia 3) dice que esa clave se cambió el mismo día en todos y que no hay LAPS: es la misma contraseña, así que es la misma huella.'},
+  {q: 'SCAN-01 también inicia sesión con NTLM en FS-01, incluso el jueves a las 08:05. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: todo lo que use NTLM es un ataque', 'No: es la impresora multifunción de 2016, que solo sabe NTLM, con su cuenta de servicio, siempre a la misma carpeta y en horario de oficina, todos los días', 'Sí, porque es el único equipo con IP .90'], correct: 1,
+   wrong: '✗ Compara con el inventario y con los días anteriores.',
+   explain: '<b>Es legítimo</b> (aunque conviene sustituirla o aislarla para poder limitar NTLM). El patrón normal es lo que delata al raro: misma cuenta de servicio, mismo destino, todos los días. Lo de RECEPCION-07 no se parece a nada de lo que hace a diario.'},
+  {q: 'En el propio RECEPCION-07 aparece un 4624 justo antes de cada salto. ¿De qué tipo es?', type: 'text', ph: 'número',
+   accept: a => ['9', 'tipo9', 'newcredentials'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2, las filas del jueves.',
+   explain: '<b>Tipo 9 (NewCredentials)</b>, con el proceso <code>seclogo</code>: la sesión sigue siendo de recepcion, pero para la red usa otra identidad (Administrador y luego juan.admin). Es justo lo que busca la regla pública de Sigma «Pass the Hash Activity 2», junto con los 4624 tipo 3 por NTLM. Falsos positivos: algún administrador que use otra cuenta para la red a propósito.'},
+  {q: '¿Con qué cuenta llega al controlador de dominio (SRV-DC01)?', type: 'text', ph: 'cuenta',
+   accept: a => ['juan.admin', 'orvia\\juan.admin', 'orvia/juan.admin'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1, 03:15.',
+   explain: '<b>ORVIA\\juan.admin</b>, un administrador del dominio. Ya no es una cuenta local: con ella se abre todo.'},
+  {q: '¿De dónde sacó la huella de juan.admin?', type: 'choice',
+   options: ['La adivinó probando contraseñas', 'De DIR-01: juan.admin inició sesión allí el miércoles a las 17:40 (tipo 2) y su huella se quedó en la memoria del portátil, que el intruso abrió a las 03:08', 'Del escáner SCAN-01'], correct: 1,
+   wrong: '✗ Busca dónde estuvo juan.admin antes del ataque.',
+   explain: '<b>De DIR-01.</b> El miércoles juan.admin se sentó en el portátil de dirección con su cuenta de administrador del dominio; su huella quedó en memoria. A las 03:08 el intruso entra en DIR-01 como Administrador local y a las 03:15 ya usa la huella de juan.admin. No hay ningún 4625 (fallo de contraseña): no adivinó nada.'},
+  {q: '¿Qué medida habría hecho que una huella de Administrador abriera un solo equipo en vez de cuatro?', type: 'choice',
+   options: ['Windows LAPS: una clave de administrador local distinta en cada equipo', 'Cambiar el fondo de pantalla de recepción', 'Apagar la impresora'], correct: 0,
+   wrong: '✗ Piensa en por qué la misma huella valía en todos.',
+   explain: '<b>Windows LAPS.</b> Viene en Windows desde la actualización del 11/04/2023 y no cuesta nada: rota la clave del administrador local de cada equipo y la guarda en el Directorio Activo o en Entra ID. Con claves distintas, cada huella abre una sola puerta.'},
+  {q: '¿Y qué habría evitado que la huella de juan.admin sirviera desde DIR-01?', type: 'choice',
+   options: ['Que juan.admin use una cuenta aparte, solo en servidores, y Credential Guard en los portátiles', 'Ponerle una contraseña más larga a recepcion', 'Nada: es imposible'], correct: 0,
+   wrong: '✗ Repasa el final del vídeo.',
+   explain: '<b>Cuenta aparte + Credential Guard.</b> Si el administrador del dominio no inicia sesión en portátiles normales, su huella no se queda en ellos; y Credential Guard aísla en memoria las huellas NTLM y los tickets de Kerberos (viene activado por defecto en Windows 11 22H2 o posterior, Enterprise/Education, unido a dominio y con el hardware que pide). Además, limitar NTLM y alertar de los 4624 NTLM de puesto a puesto.'},
+], 'N4{una_huella_no_es_una_llave}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

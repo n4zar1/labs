@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ransomware hora a hora · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: un ransomware cifró una empresa ficticia de madrugada. Reconstruye la noche hora a hora con los eventos 4624, 7045 y 4688/Sysmon 1, separa lo legítimo de lo malicioso y decide en qué planta se podía parar.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Ransomware hora a hora</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Un ransomware acaba de entrar en tu empresa. Y no ha usado la puerta».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Orvia, una empresa ficticia de tres plantas y un sótano. Martes, 06:40: la primera persona en llegar encuentra todos los equipos con los archivos cifrados y una nota de rescate. La puerta del edificio no se abrió en toda la noche. Te pasan lo que los equipos enviaron al SIEM: el registro de Seguridad de recepción y contabilidad, el registro de Sistema del servidor y la creación de procesos (Sysmon, evento 1).</p>
+    <p><b>Tu misión:</b> reconstruye la noche hora a hora, separa lo legítimo de lo malicioso y decide en qué momento se podía haber parado. Chuleta: en el evento <code>4624</code> el <i>tipo 10</i> es un inicio de sesión por escritorio remoto; <code>7045</code> es «se instaló un servicio»; las <i>copias de sombra</i> son las versiones anteriores de los archivos. La VPN de la empresa da direcciones <code>10.8.0.x</code>. Ojo: no todo lo que pasa de noche es un ataque.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Registro de Seguridad · RECEPCION-01 y CONTA-03 (copia en el SIEM)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (ID, cuenta, IP…)" aria-label="Buscar en el registro de Seguridad"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Registro de Sistema · SRV-01</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (ID, servicio…)" aria-label="Buscar en el registro de Sistema"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon · evento 1 (Process Create) · SRV-01 y NAS-COPIAS</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (proceso, comando…)" aria-label="Buscar en la creación de procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Orvia: cerrar el escritorio remoto a internet y dejarlo solo detrás de la VPN con doble factor; deshabilitar y cambiar la contraseña de <code>recepcion</code>; aislar SRV-01, CONTA-03 y RECEPCION-01; buscar <code>UpdSvc</code> y <code>u.exe</code> en toda la red; restaurar desde una copia fuera de línea (no pagar) y convertir en alertas con respuesta los tres eventos de la noche: 4624 tipo 10 desde fuera, 7045 en servidores y <code>vssadmin delete shadows</code>. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y nombres de archivo ficticios (203.0.113.x es un rango de documentación); nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Equipo', 'ID', 'Qué dice', 'Cuenta', 'Origen'],
+  rows: [
+    ['22:10:31', 'RECEPCION-01', '4624', 'Inicio de sesión correcto · tipo 10 (escritorio remoto)', 'ORVIA\\it.admin', '10.8.0.12'],
+    ['22:31:05', 'RECEPCION-01', '4634', 'Se cerró la sesión', 'ORVIA\\it.admin', '-'],
+    ['03:09:58', 'RECEPCION-01', '4625', 'Error de inicio de sesión · contraseña incorrecta', 'ORVIA\\recepcion', '203.0.113.45'],
+    ['03:12:07', 'RECEPCION-01', '4624', 'Inicio de sesión correcto · tipo 10 (escritorio remoto)', 'ORVIA\\recepcion', '203.0.113.45'],
+    ['03:40:22', 'CONTA-03', '4624', 'Inicio de sesión correcto · tipo 10 (escritorio remoto)', 'ORVIA\\recepcion', '10.20.0.15 (RECEPCION-01)'],
+    ['04:28:40', 'CONTA-03', '4648', 'Inicio de sesión con credenciales explícitas · destino SRV-01', 'ORVIA\\recepcion', '-'],
+  ],
+  cls: r => r[4] === 'ORVIA\\recepcion' && r[2] === '4624' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'ID', 'Qué dice', 'Servicio', 'Ruta', 'Cuenta'],
+  rows: [
+    ['23:02:14', '7045', 'Se instaló un servicio en el sistema', 'Agente de Copias Orvia', 'C:\\Program Files\\OrviaBackup\\agente.exe', 'LocalSystem'],
+    ['04:30:51', '7045', 'Se instaló un servicio en el sistema', 'UpdSvc', 'C:\\Windows\\Temp\\u.exe', 'LocalSystem'],
+    ['04:30:52', '7036', 'El servicio UpdSvc entró en estado En ejecución', 'UpdSvc', '-', '-'],
+  ],
+  cls: r => r[3] === 'UpdSvc' && r[1] === '7045' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Equipo', 'Proceso padre', 'CommandLine'],
+  rows: [
+    ['23:00:04', 'NAS-COPIAS', 'agente.exe', 'vssadmin list shadows'],
+    ['04:31:10', 'SRV-01', 'u.exe', 'whoami /groups'],
+    ['04:33:45', 'SRV-01', 'u.exe', 'net view'],
+    ['05:10:12', 'NAS-COPIAS', 'u.exe', 'vssadmin delete shadows /all /quiet'],
+    ['05:10:16', 'NAS-COPIAS', 'u.exe', 'wbadmin delete catalog -quiet'],
+    ['05:29:58', 'SRV-01', 'u.exe', 'u.exe --cifrar \\\\nas-copias \\\\conta-03 \\\\recepcion-01'],
+  ],
+  cls: r => r[2] === 'u.exe' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('ransomware-hora-a-hora', [
+  {q: '¿Desde qué IP entró el intruso en recepción?', type: 'text', ph: 'dirección IP',
+   accept: a => norm(a).replace(/\s/g, '') === '203.0.113.45',
+   hint: 'Evidencia 1: el primer inicio de sesión correcto de la cuenta recepcion.',
+   explain: '<b>203.0.113.45</b>, una IP de fuera de la empresa (aquí, del rango de documentación). A las 03:09 falla una vez la contraseña (4625) y a las 03:12 entra: tenía la contraseña buena. Técnicas T1133 (servicio remoto expuesto) y T1078 (cuenta válida).'},
+  {q: '¿Qué significa el «tipo 10» de ese evento 4624?', type: 'choice',
+   options: ['Que inició sesión sentado delante del equipo', 'Que inició sesión por escritorio remoto (RemoteInteractive)', 'Que es una tarea programada'], correct: 1,
+   wrong: '✗ Repasa la chuleta del caso.',
+   explain: '<b>Escritorio remoto.</b> El tipo 2 sería en la consola, el 3 por red (carpetas compartidas) y el 10 por escritorio remoto. Un 4624 tipo 10 desde una IP de internet, a las 03:12, es la primera alerta que debía saltar.'},
+  {q: 'A las 22:10, it.admin también entra por escritorio remoto en recepción. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier escritorio remoto de noche es un ataque', 'No: entra desde la VPN de la empresa (10.8.0.x), con su cuenta de administración, y cierra la sesión a los 20 minutos', 'No se puede saber sin apagar el equipo'], correct: 1,
+   wrong: '✗ Fíjate en el origen y compáralo con la chuleta.',
+   explain: '<b>Es legítimo.</b> Viene de una IP de la VPN (con doble factor), es la cuenta de sistemas y cierra la sesión (4634). Lo que delata al intruso no es la hora sola, sino la combinación: IP de internet + cuenta de recepción + madrugada.'},
+  {q: '¿Con qué cuenta salta a contabilidad (CONTA-03)?', type: 'text', ph: 'cuenta',
+   accept: a => ['recepcion', 'orvia\\recepcion', 'orvia/recepcion'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1, 03:40.',
+   explain: '<b>recepcion</b>, la misma que robó. Ahora el origen es RECEPCION-01: se mueve de equipo en equipo por escritorio remoto (T1021.001). Si la cuenta de recepción no necesitaba entrar en contabilidad, esa conexión ya era rara.'},
+  {q: '¿Cómo se llama el servicio que instala en SRV-01 para repartir el programa?', type: 'text', ph: 'nombre del servicio',
+   accept: a => ['updsvc'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2: hay dos 7045; uno es del agente de copias.',
+   explain: '<b>UpdSvc</b>, que ejecuta <code>C:\\Windows\\Temp\\u.exe</code> como LocalSystem: un nombre que imita una actualización y un programa en una carpeta temporal. El otro 7045 (Agente de Copias Orvia, en Program Files, a las 23:02) es la instalación de la herramienta de copias. Técnicas T1543.003 y T1569.002.'},
+  {q: '¿A qué hora empieza a borrar las copias de sombra? (hh:mm:ss)', type: 'text', ph: 'hh:mm:ss',
+   accept: a => norm(a).replace(/\s/g, '') === '05:10:12',
+   hint: 'Evidencia 3: busca «shadow».',
+   explain: '<b>05:10:12</b>, con <code>vssadmin delete shadows /all /quiet</code> lanzado por <code>u.exe</code>, y cuatro segundos después borra también el catálogo de copias de Windows. El <code>vssadmin list shadows</code> de las 23:00 es el agente de copias y solo consulta.'},
+  {q: '¿Qué técnica de MITRE ATT&CK es borrar las copias para que no puedas recuperarte?', type: 'text', ph: 'T....',
+   accept: a => norm(a).replace(/\s/g, '').toUpperCase() === 'T1490',
+   hint: 'Se llama «Inhibit System Recovery».',
+   explain: '<b>T1490</b>, Inhibit System Recovery. El cifrado de las 05:29 es T1486 (Data Encrypted for Impact). La regla Sigma pública «Shadow Copies Deletion Using Operating Systems Utilities» salta con <i>shadow</i> + <i>delete</i> en la línea de comandos (Sysmon 1 o 4688 con línea de comandos activada).'},
+  {q: '¿Cuál es el primer momento en que una alerta podía haberlo parado?', type: 'choice',
+   options: ['05:29, cuando empieza a cifrar', '03:12, el 4624 tipo 10 de la cuenta recepcion desde una IP de internet', '06:40, cuando llega la primera persona'], correct: 1,
+   wrong: '✗ Busca el primer evento malicioso de la noche.',
+   explain: '<b>A las 03:12.</b> Había más de dos horas entre la entrada y el cifrado, y cada planta dejó su evento: 4624 tipo 10 (recepción), 4624 tipo 10 entre equipos (contabilidad), 7045 (servidores) y vssadmin (copias). Cualquiera de ellos, con una alerta y alguien mirando, lo cortaba.'},
+  {q: '¿Qué cambio habría impedido la entrada de las 03:12?', type: 'choice',
+   options: ['Cambiar el fondo de pantalla de recepción', 'Que el escritorio remoto no esté abierto a internet: solo detrás de la VPN con doble factor', 'Cerrar con llave la puerta del edificio'], correct: 1,
+   wrong: '✗ La puerta ya estaba cerrada: piensa por dónde entró.',
+   explain: '<b>Escritorio remoto solo tras VPN con doble factor.</b> Con la contraseña robada no le habría bastado. Y para que el cifrado no sea el final: copias fuera de línea, donde no llegue (guía #StopRansomware de CISA).'},
+], 'N4{lo_paras_en_recepcion}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

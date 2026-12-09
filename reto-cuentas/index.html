@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto SOC: la cuenta que no debería existir · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: seis cuentas de Windows cambiaron en 24 horas (eventos 4720, 4732, 4724, 4725 y 4722) y una no debería existir. Cruza hora, evento, quién y grupo, y encuéntrala.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}pre.code{margin:0;padding:16px 18px;overflow:auto;font:500 14px/1.6 var(--mono);color:var(--fg2)}pre.code b{color:var(--alert);font-weight:700}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-academia" href="https://academiaciber.com">Academia</a></nav>
+  </header>
+
+  <h1>Reto SOC: la cuenta que no debería existir</h1>
+  <p class="lede">Fácil · ~10 min · Basado en el vídeo «Una de estas seis cuentas de Windows no debería existir. Tienes diez segundos».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talleres Norte, una empresa ficticia (dominio <code>NORTE</code>). Son las 07:58 del sábado 12/12 y empiezas el turno de mañana en el SOC. El turno de noche dejó un pósit: «sin novedades». Revisas en el registro de Seguridad del controlador de dominio <code>DC01</code> los cambios de cuentas de las últimas 24 horas y te quedan seis cuentas: son las seis del vídeo. Una no debería existir.</p>
+    <p><b>Tu misión:</b> encuéntrala, explica por qué las otras cinco son normales y averigua quién la creó de verdad. El método del analista: una cuenta nueva, la madrugada o el grupo Administradores, por separado, no prueban nada. Cruza las columnas.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Las seis cuentas · DC01 · registro de Seguridad · 11/12 08:00 → 12/12 07:58</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (cuenta, evento, quién…)" aria-label="Buscar en las cuentas"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Lo que saben RR. HH. y Sistemas (corcho de la sala y tickets)</h3></div>
+    <pre class="code">ALTAS DE LA SEMANA      Lucía Romero · RR. HH. · empieza el viernes 11/12 a las 09:00 (ticket ALTA-311).
+                        La da de alta Sistemas (it.marta) y la mete en el grupo RRHH.
+ADMINISTRADORES         Sistemas: Marta (it.marta) y Jorge (it.jorge). Jorge entra en Administradores el
+                        viernes 11/12 por la mañana (cambio aprobado CAMBIO-88).
+HORARIOS                Sistemas: 08:00–16:00 de lunes a viernes. Soporte (soporte.ana): 08:00–15:00.
+                        Nadie de Sistemas tiene guardia esta semana.
+TAREAS PROGRAMADAS      00:00 · svc.bajas deshabilita las cuentas externas cuyo contrato termina ese día.
+                        ext.consultor: contrato hasta el 11/12.
+SOPORTE                 Ticket SOP-902: pedro.gil olvidó su contraseña (11/12 11:40).
+                        Ticket SOP-905: ana.vidal vuelve de una baja el 11/12; reactivar su cuenta.
+soporte.tec             No está en ningún ticket ni en el corcho.</pre>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Evento 4720 de la cuenta 5 (y el 4732 que va después)</h3></div>
+    <pre class="code">4720 · Se creó una cuenta de usuario. · DC01 · 12/12/2026 03:47:09
+  Sujeto:        Nombre de cuenta: <b>it.marta</b>   Dominio: NORTE   Id. de inicio de sesión: <b>0x8F3A21</b>
+  Cuenta nueva:  Nombre de cuenta: <b>soporte.tec</b>   Dominio: NORTE
+  Atributos:     Nombre para mostrar: -   Nombre principal de usuario (UPN): -
+                 Contraseña establecida por última vez: &lt;nunca&gt;
+
+4732 · Se agregó un miembro a un grupo local con seguridad habilitada. · DC01 · 12/12/2026 03:47:31
+  Sujeto:        Nombre de cuenta: it.marta   Id. de inicio de sesión: 0x8F3A21
+  Miembro:       NORTE\soporte.tec
+  Grupo:         <b>Administradores</b> (BUILTIN)</pre>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Inicios de sesión (4624) de it.marta en las últimas 24 h</h3>
+      <span class="tools"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p><b>La solución, entera.</b> La que no debería existir es la <b>cuenta 5</b>, <code>soporte.tec</code>. Se creó a las <b>03:47</b> (evento <b>4720</b>) y 22 segundos después entró en <b>Administradores</b> (evento <b>4732</b>). Lo hizo la cuenta <code>it.marta</code>, pero Marta trabaja de 08:00 a 16:00, no tiene guardia y la cuenta no está en ningún ticket ni en el corcho. El Id. de inicio de sesión <code>0x8F3A21</code> lleva al 4624 de las 03:44: Escritorio remoto (tipo 10) desde <code>198.51.100.77</code> y un equipo que no es el suyo. Alguien tiene la contraseña de Marta y se ha dejado una puerta trasera con permisos de administrador. Técnicas <b>T1136.002</b> (Create Account: Domain Account) y <b>T1098.007</b> (Additional Local or Domain Groups) de MITRE ATT&amp;CK.</p>
+    <p><b>Los despistes.</b> La 1 (<code>lucia.romero</code>) es nueva, pero es el alta de RR. HH. del viernes a las 09:05, con ticket y en su grupo. La 3 (<code>ext.consultor</code>) cambia a las 00:00, pero es la baja automática de fin de contrato. La 4 (<code>it.jorge</code>) entra en Administradores, pero es el técnico de sistemas, en horario y con cambio aprobado. La 2 y la 6 son trabajo de soporte con su ticket. Y <code>it.marta</code> aparece en tres filas: quién lo hace, solo, tampoco basta.</p>
+    <p><b>Lo que haría el analista:</b> deshabilitar <code>soporte.tec</code> y sacarla de Administradores (sin borrarla: es una prueba), restablecer la contraseña de <code>it.marta</code> y cerrar sus sesiones, bloquear <code>198.51.100.77</code>, revisar todo lo que hizo la sesión <code>0x8F3A21</code> desde las 03:44 y avisar al turno de noche de por qué no saltó nada. Y para la próxima: una alerta para cada 4720 y cada alta en Administradores fuera de horario.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, dominio, cuentas, equipos e IPs (rangos de documentación) ficticios; nada sale de tu navegador. Practica solo en sistemas propios o con permiso. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['#', 'Cuenta', 'Eventos', 'Grupo', 'Por (sujeto)', 'Hora'],
+  rows: [
+    ['1', 'lucia.romero', '4720 creada · 4732 añadida a grupo', 'RRHH', 'it.marta', '11/12 09:05'],
+    ['2', 'pedro.gil', '4724 contraseña restablecida', '—', 'soporte.ana', '11/12 11:42'],
+    ['3', 'ext.consultor', '4725 deshabilitada', '—', 'svc.bajas', '12/12 00:00'],
+    ['4', 'it.jorge', '4732 añadida a grupo', 'Administradores', 'it.marta', '11/12 10:15'],
+    ['5', 'soporte.tec', '4720 creada · 4732 añadida a grupo', 'Administradores', 'it.marta', '12/12 03:47'],
+    ['6', 'ana.vidal', '4722 habilitada', '—', 'soporte.ana', '11/12 08:58'],
+  ],
+  filters: [{el: $('q1'), test: q()}],
+});
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Tipo', 'Equipo de origen', 'IP de origen', 'Id. de inicio de sesión'],
+  rows: [
+    ['11/12 08:02', '2 (en la consola)', 'PC-SIS-02', '—', '0x5A10C4'],
+    ['11/12 09:03', '3 (red)', 'PC-SIS-02', '10.0.2.14', '0x5B22E0'],
+    ['11/12 10:12', '3 (red)', 'PC-SIS-02', '10.0.2.14', '0x5C0917'],
+    ['12/12 03:44', '10 (Escritorio remoto)', 'DESKTOP-7QF2LM', '198.51.100.77', '0x8F3A21'],
+  ],
+  filters: [],
+});
+
+const n = a => norm(a).replace(/\s/g, '');
+runLab('reto-cuentas', [
+  {q: '¿Qué cuenta no debería existir? (número del 1 al 6)', type: 'text', ph: 'número',
+   accept: a => ['5', 'el5', 'la5', 'cuenta5', 'cinco', 'soporte.tec', 'soportetec'].includes(n(a)),
+   hint: 'Busca la que junta las tres cosas: cuenta nueva, de madrugada y en Administradores. Y que no esté en la evidencia 2.',
+   explain: '<b>La 5, soporte.tec.</b> Es la única que se crea de madrugada y entra directa en Administradores, sin ticket. Ahora vamos a demostrarlo pieza a pieza.'},
+  {q: '¿Qué cuenta la creó, según el evento 4720?', type: 'text', ph: 'nombre de cuenta',
+   accept: a => n(a).includes('it.marta') || n(a).includes('itmarta') || n(a) === 'marta',
+   hint: 'Evidencia 3: el campo «Sujeto · Nombre de cuenta».',
+   explain: '<b>it.marta.</b> El campo Sujeto dice quién pidió crear la cuenta. Pero Marta trabaja de 08:00 a 16:00 y no tiene guardia: o lo hizo ella a escondidas, o alguien usa su cuenta.'},
+  {q: 'La cuenta 1 (lucia.romero) también es nueva. ¿Por qué no es sospechosa?', type: 'choice',
+   options: ['Porque las cuentas nuevas nunca son peligrosas', 'Porque es el alta de RR. HH.: tiene ticket, se crea en horario y va a su grupo', 'Porque la creó it.marta'], correct: 1,
+   wrong: '✗ Que la creara it.marta no la limpia: it.marta también creó la 5. Mira la evidencia 2.',
+   explain: '<b>Una cuenta nueva no basta.</b> RR. HH. da de alta a gente cada semana. Lo que cuenta es si hay un alta que la explique, la hora y adónde va.'},
+  {q: 'La cuenta 3 (ext.consultor) cambia a las 00:00. ¿Por qué es normal?', type: 'choice',
+   options: ['Porque es la tarea programada que deshabilita a los externos al acabar su contrato', 'Porque de madrugada no trabaja nadie', 'Porque el evento 4725 nunca es importante'], correct: 0,
+   wrong: '✗ Revisa las tareas programadas (evidencia 2).',
+   explain: '<b>La madrugada sola no basta.</b> Las tareas automáticas (bajas, copias, actualizaciones) trabajan de noche precisamente para no molestar.'},
+  {q: 'La cuenta 4 (it.jorge) entra en Administradores. ¿Por qué es normal?', type: 'choice',
+   options: ['Porque Administradores es un grupo cualquiera', 'Porque Jorge es técnico de sistemas y entra en horario, con un cambio aprobado', 'Porque el 4732 solo sale en grupos sin importancia'], correct: 1,
+   wrong: '✗ Administradores es el grupo más sensible del dominio. Mira quién es Jorge en la evidencia 2.',
+   explain: '<b>Administradores no es malo por sí mismo:</b> ahí están los de sistemas. Lo raro es una cuenta sin dueño que entra a las 03:47.'},
+  {q: '¿Qué valor une el 4720 con el inicio de sesión desde el que se hizo? (Id. de inicio de sesión)', type: 'text', ph: '0x…',
+   accept: a => n(a).includes('8f3a21'),
+   hint: 'Evidencia 3, en el Sujeto; búscalo en la evidencia 4.',
+   explain: '<b>0x8F3A21.</b> El Id. de inicio de sesión del Sujeto se repite en el 4624 de esa sesión: así se encadena «qué se hizo» con «desde dónde se entró».'},
+  {q: '¿Desde qué IP entró esa sesión de it.marta?', type: 'text', ph: 'IP',
+   accept: a => n(a).includes('198.51.100.77'),
+   hint: 'Evidencia 4, la fila con el Id. 0x8F3A21.',
+   explain: '<b>198.51.100.77</b>, por Escritorio remoto (tipo 10) desde <code>DESKTOP-7QF2LM</code>, que no es su equipo (<code>PC-SIS-02</code>). Alguien tiene la contraseña de Marta.'},
+  {q: '¿Qué técnicas de MITRE ATT&CK describen crear una cuenta en el dominio y meterla en un grupo privilegiado?', type: 'choice',
+   options: ['T1136.002 Create Account: Domain Account y T1098.007 Additional Local or Domain Groups', 'T1071.001 Web Protocols y T1110 Brute Force', 'T1053.005 Scheduled Task y T1486 Data Encrypted for Impact'], correct: 0,
+   wrong: '✗ Piensa en «crear cuenta» y en «manipular cuentas».',
+   explain: '<b>T1136.002 y T1098.007</b>, tácticas de Persistencia (y Escalada de privilegios para la segunda). El atacante se deja su propia puerta para volver aunque Marta cambie la contraseña.'},
+  {q: '¿Qué haces primero?', type: 'choice',
+   options: ['Borrar soporte.tec y seguir con el turno', 'Deshabilitar soporte.tec y sacarla de Administradores, restablecer la contraseña de it.marta, cerrar sus sesiones y bloquear 198.51.100.77', 'Esperar al lunes y preguntar a Marta'], correct: 1,
+   wrong: '✗ Borrar la cuenta destruye pruebas y no echa al que tiene la contraseña de Marta.',
+   explain: '<b>Contener primero, sin borrar pruebas.</b> Luego, revisar todo lo que hizo la sesión 0x8F3A21 desde las 03:44 y crear una alerta para cada 4720 y cada alta en Administradores fuera de horario.'},
+], 'N4{la_cuenta_de_las_03_47}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sin servicio: el duplicado de SIM · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: una clienta de un banco ficticio se queda «Sin servicio» y a los pocos minutos alguien entra en su cuenta. Cruza la API SIM Swap de la operadora, los inicios de sesión y los cambios de la cuenta, separa el caso legítimo del fraude y decide qué lo para.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Sin servicio: el duplicado de SIM</h1>
+  <p class="lede">Fácil · ~10 min · Basado en el vídeo «Tu móvil dice "Sin servicio". Y ahora mismo, otra persona recibe tus SMS».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Jueves, 20:58. Lucía, clienta del Banco Ficticio (línea <code>6XX XXX 482</code>), llama desde el fijo de una vecina: su móvil lleva un rato en «Sin servicio» y le ha llegado un correo raro. Estás de guardia en el SOC del banco y tienes tres cosas: las respuestas de la API <i>SIM Swap</i> de la operadora (dice si un número cambió de SIM hace poco), los inicios de sesión de la banca online y los cambios y operaciones de las cuentas.</p>
+    <p><b>Tu misión:</b> reconstruye lo que pasó, separa lo legítimo del fraude y decide qué lo habría parado. Chuleta: el banco manda el código de acceso por SMS a la línea del cliente; un «aparato nuevo» es un móvil que nunca había entrado en esa cuenta; Lucía entra siempre desde casa (<code>198.51.100.40</code>). Ojo: cambiar de SIM no siempre es un ataque.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · API SIM Swap de la operadora · consultas del banco</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (número, hora…)" aria-label="Buscar en las respuestas de la API SIM Swap"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Inicios de sesión · banca online</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (cliente, aparato, IP…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Cambios y operaciones de las cuentas</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (cliente, cambio, importe…)" aria-label="Buscar en los cambios y operaciones"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría el banco: mantener bloqueada la cuenta de Lucía, anular la transferencia y el beneficiario nuevo, devolver el correo original, dar de baja el aparato <code>Android · 9c71</code> y avisarla por un canal que no dependa de su línea (en persona o en su fijo). Y para todos: segundo factor con app o llave en vez de SMS, y la regla que junta «SIM cambiada hace poco + aparato nuevo + cambio de correo o teléfono». A Lucía: que llame a su operadora para recuperar la línea y pregunte por una clave para duplicados. Si te pasa en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Banco, operadora, personas, números, aparatos e IPs ficticios (198.51.100.x y 203.0.113.x son rangos de documentación); nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora de la consulta', 'Cliente', 'Número', '¿SIM cambiada en 24 h?', 'Último cambio de SIM'],
+  rows: [
+    ['08:12:40', 'Lucía', '6XX XXX 482', 'No', 'hace 2 años'],
+    ['10:05:12', 'Marcos', '6XX XXX 117', 'No', 'hace 9 días (móvil nuevo)'],
+    ['20:46:11', 'Lucía', '6XX XXX 482', 'Sí', 'hoy, 19:43'],
+  ],
+  cls: r => r[3] === 'Sí' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Cliente', 'Aparato', 'IP', 'Resultado'],
+  rows: [
+    ['08:12:38', 'Lucía', 'iPhone · a3f2 (habitual)', '198.51.100.40', 'Correcto · código SMS'],
+    ['10:05:10', 'Marcos', 'Android · 51be (desde hace 9 días)', '198.51.100.88', 'Correcto · código SMS'],
+    ['20:46:09', 'Lucía', 'Android · 9c71 (nuevo)', '203.0.113.77', 'Contraseña correcta · código SMS enviado'],
+    ['20:47:02', 'Lucía', 'Android · 9c71 (nuevo)', '203.0.113.77', 'Correcto · código SMS validado'],
+  ],
+  cls: r => r[2].includes('9c71') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Cliente', 'Qué', 'Detalle', 'Estado'],
+  rows: [
+    ['10:07:30', 'Marcos', 'Transferencia', '650 € · alquiler · beneficiario habitual', 'Hecha'],
+    ['20:49:30', 'Lucía', 'Cambio de correo', 'lucia@correo.example → atacante@correo.example', 'Hecho'],
+    ['20:50:05', 'Lucía', 'Alta de beneficiario', 'cuenta nueva · ES00 0000 …', 'Hecho'],
+    ['20:50:40', 'Lucía', 'Transferencia', '4.900 € · beneficiario nuevo', 'Bloqueada · regla «posible duplicado de SIM»'],
+  ],
+  cls: r => r[1] === 'Lucía' && r[0] > '20' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('duplicado-sim', [
+  {q: '¿A qué hora cambió la SIM de Lucía, según la operadora? (hh:mm)', type: 'text', ph: 'hh:mm',
+   accept: a => norm(a).replace(/\s/g, '').replace('.', ':') === '19:43',
+   hint: 'Evidencia 1: la consulta de las 20:46.',
+   explain: '<b>A las 19:43.</b> Por la mañana la API decía «No»; a las 20:46 dice «Sí, hoy a las 19:43». En ese momento la línea de Lucía pasó a otra tarjeta: por eso su móvil dice «Sin servicio». Es la técnica <b>T1451 (SIM Card Swap)</b> de MITRE ATT&CK Mobile.'},
+  {q: '¿Desde qué IP entra el aparato nuevo?', type: 'text', ph: 'dirección IP',
+   accept: a => norm(a).replace(/\s/g, '') === '203.0.113.77',
+   hint: 'Evidencia 2: busca el aparato marcado como nuevo.',
+   explain: '<b>203.0.113.77</b>, con un Android que nunca había entrado en la cuenta. Lucía entra siempre desde casa (198.51.100.40) con su iPhone.'},
+  {q: 'Lucía tenía el código por SMS activado. ¿Por qué no la protegió?', type: 'choice',
+   options: ['Porque su contraseña era débil', 'Porque el SMS llegó a la SIM duplicada, la que tiene el atacante', 'Porque el banco no llegó a enviar el código'], correct: 1,
+   wrong: '✗ Mira a qué línea se manda el código y quién la tenía a las 20:46.',
+   explain: '<b>El código fue a su número… pero su número ya estaba en otra SIM.</b> El banco lo envió bien (20:46:09) y se validó (20:47:02). Un segundo factor por SMS protege el número, no a la persona: con un duplicado, el atacante recibe tus códigos. La contraseña la tenía de antes (filtración, phishing…).'},
+  {q: '¿Qué cambia en la cuenta nada más entrar?', type: 'text', ph: 'una palabra',
+   accept: a => ['correo', 'el correo', 'email', 'e-mail', 'mail', 'correo electronico', 'el correo electronico'].includes(norm(a)),
+   hint: 'Evidencia 3, 20:49.',
+   explain: '<b>El correo.</b> Así los avisos del banco ya no le llegan a Lucía y puede recuperar la cuenta él. Cambiar el correo o el teléfono justo después de entrar desde un aparato nuevo es una de las señales más claras de toma de cuenta.'},
+  {q: 'Marcos también cambió de SIM y entra desde un Android «nuevo». ¿Es otra víctima?', type: 'choice',
+   options: ['Sí: cualquier cambio de SIM es un ataque', 'No: cambió de móvil hace 9 días, entra con ese mismo aparato desde entonces, desde su IP, sin cambiar el correo, y paga al beneficiario de siempre', 'No se puede saber sin llamar a la operadora'], correct: 1,
+   wrong: '✗ Compara cuándo cambió la SIM, qué hace después y a quién paga.',
+   explain: '<b>Es legítimo.</b> Las señales sueltas no bastan: lo que delata el fraude es que se junten en minutos (SIM cambiada hoy + aparato nuevo + cambio de correo + beneficiario nuevo). Marcos tiene una sola señal antigua y un comportamiento normal.'},
+  {q: '¿Qué técnica de MITRE ATT&CK (Mobile) es el duplicado de SIM?', type: 'text', ph: 'T....',
+   accept: a => norm(a).replace(/\s/g, '').toUpperCase() === 'T1451',
+   hint: 'Se llama «SIM Card Swap».',
+   explain: '<b>T1451, SIM Card Swap.</b> MITRE recomienda vigilar los cambios de SIM, correlacionarlos con los inicios de sesión y usar un segundo factor que no sea SMS, además de una clave en la operadora para autorizar cambios.'},
+  {q: '¿Qué combinación hace saltar la regla del banco a las 20:50?', type: 'choice',
+   options: ['Una transferencia de más de 1.000 €', 'SIM cambiada hace poco + inicio de sesión desde un aparato nuevo + cambio de correo, en pocos minutos', 'Que Lucía entre por la noche'], correct: 1,
+   wrong: '✗ Una sola señal da muchos falsos positivos: busca la combinación.',
+   explain: '<b>Las tres juntas.</b> 19:43 SIM cambiada, 20:46 aparato nuevo, 20:49 cambio de correo, 20:50 beneficiario nuevo y transferencia. La regla bloquea la transferencia antes de que salga el dinero.'},
+  {q: '¿Qué cambio habría hecho inútil el código que recibió el atacante?', type: 'choice',
+   options: ['Poner un PIN más largo a la tarjeta SIM', 'Usar un segundo factor con app de autenticación o llave de seguridad en vez de SMS', 'Apagar el móvil por la noche'], correct: 1,
+   wrong: '✗ El PIN de la SIM protege la tarjeta física, no impide que la operadora haga un duplicado.',
+   explain: '<b>App o llave en vez de SMS.</b> El código de una app o la llave se quedan en el aparato de Lucía, no viajan por su número. Y para que no le hagan el duplicado: preguntar a su operadora por una clave para duplicados y cambios de SIM.'},
+], 'N4{tu_numero_no_es_tu_identidad}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

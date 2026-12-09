@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El anuncio falso · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: una empleada busca un programa, pulsa el primer resultado (un anuncio falso) y se instala algo más. Sigue el rastro con Sysmon 22, el Zone.Identifier, Sysmon 1 y 7, separa lo legítimo de lo malicioso y descubre qué lo habría evitado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>El anuncio falso</h1>
+  <p class="lede">Fácil · ~10 min · Basado en el vídeo «Buscas un programa en Google y pulsas el primer resultado: un anuncio falso».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Nubeplana, una empresa ficticia. Jueves, 21:47: salta una alerta en el equipo <code>PC-ANA</code>. Ana dice que solo instaló <i>ZipNova</i>, un compresor de archivos, «desde el primer resultado del buscador», y que el programa funciona bien. Ese mismo día su compañero Luis instaló el mismo programa en <code>PC-LUIS</code>. Te pasan lo que los dos equipos enviaron al SIEM: consultas DNS (Sysmon, evento 22), el origen de las descargas (el <i>Zone.Identifier</i> que Windows pega a lo que bajas de internet, recogido por Sysmon 15), la creación de procesos (Sysmon 1) y la firma de los ejecutables (Sysmon 7).</p>
+    <p><b>Tu misión:</b> descubre de dónde salió el instalador de Ana, qué hizo además de instalarse y qué lo habría evitado. Chuleta: la web oficial del programa es <code>zipnova.example</code> y su firma es <i>ZipNova Software</i>; <code>HostUrl</code> es desde dónde se descargó el archivo y <code>ReferrerUrl</code>, la página desde la que se pulsó. Ojo: no todo PowerShell es un ataque.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Sysmon · evento 22 (consulta DNS)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (dominio, programa…)" aria-label="Buscar en las consultas DNS"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon · evento 15 · Zone.Identifier de las descargas</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (archivo, URL…)" aria-label="Buscar en el origen de las descargas"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon · evento 1 (proceso creado) con la firma del ejecutable (evento 7)</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (proceso, padre, firma…)" aria-label="Buscar en la creación de procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Nubeplana: aislar <code>PC-ANA</code>, bloquear <code>zipn0va.example</code> y <code>update-sync.example</code> en el DNS y el proxy, buscar el hash del instalador y las conexiones a <code>203.0.113.80</code> en toda la red, cambiar las contraseñas que Ana tuviera guardadas en el navegador y reinstalar el equipo si el PowerShell llegó a descargar algo. Para que no vuelva a pasar: los programas, desde la web oficial escrita a mano o desde el portal de software de la empresa; bloqueador de anuncios en los navegadores (lo recomienda el FBI desde 2022) y una alerta para «PowerShell oculto lanzado por un programa de la carpeta Descargas». Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, programa, dominios (.example) e IPs ficticios (198.51.100.x y 203.0.113.x son rangos de documentación); nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Equipo', 'Programa', 'Consulta', 'Respuesta'],
+  rows: [
+    ['11:02:10', 'PC-LUIS', 'msedge.exe', 'zipnova.example', '192.0.2.40'],
+    ['11:02:31', 'PC-LUIS', 'msedge.exe', 'descargas.zipnova.example', '192.0.2.41'],
+    ['21:41:05', 'PC-ANA', 'msedge.exe', 'buscador.example', '192.0.2.10'],
+    ['21:41:19', 'PC-ANA', 'msedge.exe', 'anuncios.buscador.example', '192.0.2.11'],
+    ['21:41:20', 'PC-ANA', 'msedge.exe', 'zipn0va.example', '198.51.100.23'],
+    ['21:41:44', 'PC-ANA', 'msedge.exe', 'cdn.zipn0va.example', '198.51.100.24'],
+    ['21:43:02', 'PC-ANA', 'powershell.exe', 'update-sync.example', '203.0.113.80'],
+  ],
+  cls: r => r[3].includes('zipn0va') || r[2] === 'powershell.exe' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Equipo', 'Archivo', 'HostUrl', 'ReferrerUrl'],
+  rows: [
+    ['11:02:40', 'PC-LUIS', 'C:\\Users\\luis\\Downloads\\ZipNova_Setup_2026.exe', 'https://descargas.zipnova.example/ZipNova_Setup_2026.exe', 'https://zipnova.example/descargar'],
+    ['21:41:52', 'PC-ANA', 'C:\\Users\\ana\\Downloads\\ZipNova_Setup.exe', 'https://cdn.zipn0va.example/ZipNova_Setup.exe', 'https://zipn0va.example/'],
+  ],
+  cls: r => r[3].includes('zipn0va') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Equipo', 'Proceso padre', 'Proceso y CommandLine', 'Firma (Sysmon 7)'],
+  rows: [
+    ['09:00:03', 'PC-LUIS', 'AgenteTI.exe', 'powershell.exe -NoProfile -File C:\\Program Files\\AgenteTI\\inventario.ps1', 'Microsoft Windows (válida)'],
+    ['11:03:05', 'PC-LUIS', 'explorer.exe', 'C:\\Users\\luis\\Downloads\\ZipNova_Setup_2026.exe', 'ZipNova Software (válida)'],
+    ['11:03:40', 'PC-LUIS', 'ZipNova_Setup_2026.exe', 'C:\\Program Files\\ZipNova\\zipnova.exe', 'ZipNova Software (válida)'],
+    ['21:42:30', 'PC-ANA', 'explorer.exe', 'C:\\Users\\ana\\Downloads\\ZipNova_Setup.exe', 'Signed: false'],
+    ['21:42:58', 'PC-ANA', 'ZipNova_Setup.exe', 'C:\\Program Files\\ZipNova\\zipnova.exe', 'Signed: false'],
+    ['21:43:01', 'PC-ANA', 'ZipNova_Setup.exe', 'powershell.exe -w hidden -enc [texto codificado, 1.204 caracteres]', 'Microsoft Windows (válida)'],
+  ],
+  cls: r => r[1] === 'PC-ANA' && r[2] === 'ZipNova_Setup.exe' && r[3].startsWith('powershell') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('anuncio-falso', [
+  {q: '¿A qué dominio llevó el anuncio a Ana nada más pulsarlo?', type: 'text', ph: 'dominio',
+   accept: a => norm(a).replace(/\s/g, '').replace(/^https?:\/\//, '').replace(/\/$/, '') === 'zipn0va.example',
+   hint: 'Evidencia 1: la consulta justo después de anuncios.buscador.example.',
+   explain: '<b>zipn0va.example</b>, un segundo después de pasar por el servidor de anuncios del buscador. El anuncio enseñaba la dirección buena, pero el clic acababa en otro dominio. Comprar anuncios para llevar a una web así es la técnica T1583.008 (Malvertising).'},
+  {q: '¿En qué se diferencia ese dominio del oficial?', type: 'choice',
+   options: ['En nada: es el mismo', 'Tiene un cero (0) en lugar de la letra o', 'Termina en .com en vez de .example'], correct: 1,
+   wrong: '✗ Compáralos letra a letra con la chuleta.',
+   explain: '<b>Un cero en lugar de la o.</b> A golpe de vista son iguales. En casos reales se han usado trucos así o letras de otros alfabetos: en octubre de 2023 Malwarebytes documentó un anuncio de KeePass que llevaba a «ķeepass.info», con una k con un acento debajo.'},
+  {q: 'Según el Zone.Identifier, ¿desde qué servidor se descargó el instalador de Ana?', type: 'text', ph: 'dominio del HostUrl',
+   accept: a => norm(a).replace(/\s/g, '').includes('cdn.zipn0va.example'),
+   hint: 'Evidencia 2: la columna HostUrl de PC-ANA.',
+   explain: '<b>cdn.zipn0va.example</b>, y lo pulsó desde <code>https://zipn0va.example/</code> (ReferrerUrl). El instalador de Luis viene de <code>descargas.zipnova.example</code> desde la web oficial: mismo programa, origen distinto. Windows guarda ese origen en el flujo <i>Zone.Identifier</i> del archivo (la «marca de la web»).'},
+  {q: '¿Estaba firmado el instalador de Ana?', type: 'choice',
+   options: ['Sí, por ZipNova Software, como el de Luis', 'No: Sysmon 7 dice Signed: false', 'Sí, por Microsoft'], correct: 1,
+   wrong: '✗ Mira la última columna de la evidencia 3.',
+   explain: '<b>No estaba firmado.</b> El de Luis lo firma ZipNova Software. Ojo: una firma válida no basta; en el caso real de KeePass el instalador falso sí iba firmado, pero por otra empresa. Lo que hay que mirar es <i>quién</i> firma: clic derecho → Propiedades → Firmas digitales.'},
+  {q: '¿Qué proceso lanzó el PowerShell oculto en PC-ANA?', type: 'text', ph: 'nombre del proceso',
+   accept: a => ['zipnova_setup.exe', 'zipnova_setup'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3, 21:43:01: columna Proceso padre.',
+   explain: '<b>ZipNova_Setup.exe</b>. El programa se instaló de verdad (zipnova.exe, 21:42:58) y, tres segundos después, el mismo instalador abrió <code>powershell.exe -w hidden -enc …</code>: ventana oculta y orden codificada. Técnicas T1204.002 (la usuaria ejecuta el archivo) y T1059.001 (PowerShell).'},
+  {q: 'A las 09:00, en PC-LUIS, AgenteTI.exe también abre PowerShell. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier PowerShell lanzado por un programa es malicioso', 'No: lo lanza el agente de inventario de la empresa desde Program Files, con un script con nombre y ruta conocidos, sin ventana oculta ni texto codificado', 'No se puede saber sin apagar el equipo'], correct: 1,
+   wrong: '✗ Compara el padre, la carpeta y la línea de comandos con la de PC-ANA.',
+   explain: '<b>Es legítimo.</b> Lo que delata al de Ana es la combinación: el padre es un instalador recién bajado de la carpeta Descargas, sin firma, y la línea de comandos esconde la ventana (<code>-w hidden</code>) y codifica la orden (<code>-enc</code>). Una regla que alerte solo por «PowerShell» daría falsos positivos cada mañana.'},
+  {q: '¿Con qué dominio contactó ese PowerShell?', type: 'text', ph: 'dominio',
+   accept: a => norm(a).replace(/\s/g, '').replace(/^https?:\/\//, '') === 'update-sync.example',
+   hint: 'Evidencia 1: la consulta que hace powershell.exe.',
+   explain: '<b>update-sync.example</b> (203.0.113.80), un segundo después de arrancar. Un nombre que imita una actualización. Es lo que hay que bloquear y buscar en el resto de equipos.'},
+  {q: '¿Qué técnica de MITRE ATT&CK describe comprar anuncios en buscadores para llevar a una web falsa?', type: 'text', ph: 'T....',
+   accept: a => ['T1583.008', 'T1583008'].includes(norm(a).replace(/\s/g, '').toUpperCase()),
+   hint: 'Es una subtécnica de «Acquire Infrastructure» (T1583).',
+   explain: '<b>T1583.008</b>, Acquire Infrastructure: Malvertising. Lo que pasa después en el equipo es T1204.002 (ejecutar el archivo) y T1059.001 (PowerShell).'},
+  {q: '¿Qué habría evitado lo de Ana?', type: 'choice',
+   options: ['Pulsar el primer resultado, que suele ser el más fiable', 'Escribir a mano la web oficial (o tenerla en favoritos), usar un bloqueador de anuncios y mirar quién firma el instalador antes de abrirlo', 'Desactivar el antivirus para que la instalación vaya más rápido'], correct: 1,
+   wrong: '✗ Piensa en los tres momentos: el anuncio, la web y el instalador.',
+   explain: '<b>Las tres cosas.</b> El FBI recomendó en diciembre de 2022 escribir la dirección en vez de buscarla y usar un bloqueador de anuncios. Y en Windows, clic derecho → Propiedades → Firmas digitales: si no aparece la pestaña o el firmante no es quien hace el programa, no lo abras.'},
+], 'N4{escribe_tu_la_web}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

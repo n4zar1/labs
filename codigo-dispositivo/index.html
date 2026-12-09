@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El código de la reunión · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: phishing con código de dispositivo. Una empleada escribe un código en la web real de Microsoft y alguien se queda su sesión. Investiga el mensaje, los registros de inicio de sesión de Entra ID y la auditoría del correo, separa lo legítimo de lo malicioso y decide cómo se corta.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-word}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>El código de la reunión</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «La web era de Microsoft. La de verdad. Y aun así entré en tu cuenta».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Valtria, una empresa ficticia con oficina en Sevilla. Miércoles, 09:40: salta una alerta en el SOC por un inicio de sesión raro de <code>ana.ruiz@valtria.example</code>, de contabilidad. Ana jura que no ha dado su contraseña a nadie y que la web donde escribió «el código de la reunión» era la de Microsoft. Te pasan sus mensajes de Teams, los registros de inicio de sesión de Microsoft Entra ID y la auditoría de su buzón.</p>
+    <p><b>Tu misión:</b> descubre cómo entraron, desde dónde, qué hicieron con su cuenta y cómo se corta. Chuleta: el <i>flujo de código de dispositivo</i> sirve para iniciar sesión en aparatos sin teclado (una tele de sala de reuniones, una impresora): el aparato enseña un código en SU pantalla y tú lo escribes en <code>microsoft.com/devicelogin</code> desde el móvil o el PC. En los registros sale como <i>Protocolo de autenticación</i> = <code>deviceCode</code>, y las sesiones que nacen de él llevan <i>Transferencia original</i> = <code>deviceCodeFlow</code>. La oficina sale a internet por <code>203.0.113.24</code>. Ojo: no todo <code>deviceCode</code> es un ataque.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Mensajes de Teams · ana.ruiz y canal General</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (persona, texto…)" aria-label="Buscar en los mensajes"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Registros de inicio de sesión · Microsoft Entra ID</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (cuenta, IP, protocolo…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Auditoría del buzón · ana.ruiz</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (operación, IP…)" aria-label="Buscar en la auditoría del buzón"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Valtria: revocar ya las sesiones de Ana (en Entra ID, «Revocar sesiones», o <code>revokeSignInSessions</code>) y revisar si registraron algún dispositivo a su nombre; avisar a Pedro y a quien haya recibido mensajes desde su cuenta; crear una directiva de acceso condicional que bloquee el flujo de código de dispositivo para todos, excluyendo solo lo que lo necesita (la cuenta de la tele de la sala 2, limitada a la red de la oficina) y las cuentas de emergencia, primero en «Solo informe» y luego activada; y convertir en alerta cualquier <code>deviceCode</code> fuera de esas excepciones. Regla para todos: un código de dispositivo solo se escribe si sale en tu propia pantalla, nunca si te lo manda otra persona. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, cuentas, códigos e IPs ficticios (203.0.113.x y 198.51.100.x son rangos de documentación); nada sale de tu navegador. Basado en el informe de Microsoft Threat Intelligence sobre Storm-2372 (feb. 2025). Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'De', 'Para', 'Mensaje'],
+  rows: [
+    ['09:02', 'Carlos Peña (Sistemas)', 'Canal General', 'Recordad: la tele nueva de la sala 2 se conecta sola; si os pide un código, sale en la propia tele y lo meto yo.'],
+    ['09:11', 'Laura Gómez (RR. HH.) · EXTERNA · laura.gomez@valtria-rrhh.example', 'ana.ruiz', 'Hola Ana, te paso la reunión de las 10:00 sobre la nómina. Para entrar, escribe este código en microsoft.com/devicelogin: K7QX-4MPL'],
+    ['09:13', 'ana.ruiz', 'Laura Gómez (RR. HH.)', 'Hecho, me dice que ya puedo cerrar la ventana. ¿Nos vemos a las 10?'],
+    ['09:31', 'ana.ruiz', 'pedro.lara', 'Pedro, para la reunión de cierre entra con este código en microsoft.com/devicelogin: R2DW-8KTN'],
+    ['09:36', 'pedro.lara', 'ana.ruiz', '¿Un código? Te llamo antes, que esto me suena raro.'],
+  ],
+  cls: r => /EXTERNA/.test(r[1]) || r[0] === '09:31' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Cuenta', 'Aplicación', 'Protocolo', 'IP · ubicación', 'Interactivo', 'Transferencia original', 'Resultado'],
+  rows: [
+    ['08:58:12', 'ana.ruiz', 'Office 365', 'oAuth2', '203.0.113.24 · Sevilla', 'Sí', '-', 'Correcto · MFA'],
+    ['09:05:40', 'sala2-tv', 'Microsoft Teams Rooms', 'deviceCode', '203.0.113.24 · Sevilla', 'Sí', '-', 'Correcto'],
+    ['09:12:31', 'ana.ruiz', 'Microsoft Office', 'deviceCode', '203.0.113.24 · Sevilla', 'Sí', '-', 'Correcto · MFA'],
+    ['09:14:02', 'ana.ruiz', 'Exchange Online', '-', '198.51.100.77 · Valencia', 'No', 'deviceCodeFlow', 'Correcto'],
+    ['09:16:55', 'ana.ruiz', 'Microsoft Graph', '-', '198.51.100.77 · Valencia', 'No', 'deviceCodeFlow', 'Correcto'],
+    ['09:30:47', 'ana.ruiz', 'Microsoft Teams', '-', '198.51.100.77 · Valencia', 'No', 'deviceCodeFlow', 'Correcto'],
+  ],
+  cls: r => r[4].startsWith('198.51.100.77') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Operación', 'Detalle', 'IP', 'Cliente'],
+  rows: [
+    ['08:59:30', 'MailItemsAccessed', '3 mensajes (bandeja de entrada)', '203.0.113.24', 'Outlook'],
+    ['09:17:10', 'SearchQueryInitiated', 'Busca: «contraseña»', '198.51.100.77', 'Microsoft Graph'],
+    ['09:18:02', 'SearchQueryInitiated', 'Busca: «admin»', '198.51.100.77', 'Microsoft Graph'],
+    ['09:19:44', 'SearchQueryInitiated', 'Busca: «anydesk»', '198.51.100.77', 'Microsoft Graph'],
+    ['09:21:15', 'MailItemsAccessed', '37 mensajes (resultados de búsqueda)', '198.51.100.77', 'Microsoft Graph'],
+  ],
+  cls: r => r[3] === '198.51.100.77' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+const sin = a => norm(a).replace(/[\s\-–]/g, '');
+
+runLab('codigo-dispositivo', [
+  {q: '¿Qué código le mandaron a Ana para «entrar a la reunión»?', type: 'text', ph: 'el código',
+   accept: a => sin(a).toUpperCase() === 'K7QX4MPL',
+   hint: 'Evidencia 1, el mensaje de las 09:11.',
+   explain: '<b>K7QX-4MPL</b>. Lo manda una cuenta EXTERNA que se hace pasar por RR. HH. con un dominio parecido (<code>valtria-rrhh.example</code>, no <code>valtria.example</code>). Microsoft vio exactamente este señuelo en la campaña de Storm-2372: falsas invitaciones a reuniones de Teams (MITRE ATT&CK T1566).'},
+  {q: 'Ana escribió el código en microsoft.com/devicelogin. ¿Era una web falsa?', type: 'choice',
+   options: ['Sí, era una copia de la web de Microsoft', 'No: era la web real de Microsoft; el código lo había pedido el aparato del atacante, y al escribirlo Ana le dio permiso', 'Sí, porque el candado era falso'], correct: 1,
+   wrong: '✗ Repasa la chuleta: ¿quién pide el código y quién lo escribe?',
+   explain: '<b>Era la web real.</b> En este flujo, el aparato que quiere entrar pide un código a Microsoft y espera. Quien lo escriba en <code>microsoft.com/devicelogin</code> (iniciando sesión con su cuenta y su doble factor) le da la sesión a ESE aparato. Aquí el aparato era el portátil del atacante. Por eso «mira la dirección» no basta contra este engaño.'},
+  {q: '¿Qué valor tiene el Protocolo de autenticación en el inicio de sesión de Ana de las 09:12?', type: 'text', ph: 'valor del campo',
+   accept: a => ['devicecode', 'codigodedispositivo', 'flujodecodigodedispositivo'].includes(sin(a).toLowerCase()),
+   hint: 'Evidencia 2, fila de las 09:12:31.',
+   explain: '<b>deviceCode</b>. Ana no usa ningún aparato sin teclado: su inicio de sesión normal (08:58) es <code>oAuth2</code> desde el navegador. Un <code>deviceCode</code> en una cuenta de contabilidad es la primera señal.'},
+  {q: 'A las 09:05 la cuenta sala2-tv también inicia sesión con deviceCode. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: todo deviceCode es un ataque', 'No: es la tele de la sala de reuniones, desde la IP de la oficina, y Sistemas avisó de que el código sale en la propia tele', 'No se puede saber'], correct: 1,
+   wrong: '✗ Cruza la cuenta, la IP y el mensaje de las 09:02.',
+   explain: '<b>Es legítimo.</b> Para eso existe el flujo: un aparato sin teclado que enseña el código en su pantalla. Cuenta de sala, IP de la oficina (<code>203.0.113.24</code>) y aviso previo de Sistemas. Lo que delata a Ana es otra combinación: cuenta de persona + código que le mandó un externo + sesión usada desde fuera.'},
+  {q: '¿Desde qué IP se usa la sesión de Ana justo después?', type: 'text', ph: 'dirección IP',
+   accept: a => sin(a) === '198.51.100.77',
+   hint: 'Evidencia 2: las filas no interactivas con Transferencia original = deviceCodeFlow.',
+   explain: '<b>198.51.100.77</b> (Valencia, ficticia), dos minutos después, sin que Ana se mueva de Sevilla. Las sesiones no interactivas llevan <code>deviceCodeFlow</code> como transferencia original: nacen del código que escribió Ana. El atacante no necesitó su contraseña: tiene sus tokens (T1528). Microsoft cuenta que Storm-2372 incluso usaba proxies cercanos a la víctima para que la ubicación no chirriara, así que no te fíes solo de la ciudad.'},
+  {q: '¿Qué palabra busca primero en el correo de Ana?', type: 'text', ph: 'palabra',
+   accept: a => ['contrasena', 'contraseña'].includes(norm(a).trim().toLowerCase()),
+   hint: 'Evidencia 3, la primera búsqueda desde 198.51.100.77.',
+   explain: '<b>«contraseña»</b>, y luego «admin» y «anydesk», con Microsoft Graph, y se lee 37 mensajes. Es lo que describe Microsoft: buscar en el buzón palabras como <i>password</i>, <i>admin</i>, <i>credentials</i> o <i>anydesk</i> y llevarse lo que encuentra.'},
+  {q: '¿A qué compañero intenta engañar después desde la cuenta de Ana?', type: 'text', ph: 'cuenta',
+   accept: a => ['pedro.lara', 'pedrolara', 'pedro.lara@valtria.example'].includes(norm(a).replace(/\s/g, '').toLowerCase()),
+   hint: 'Evidencia 1, 09:31, y compáralo con la fila de las 09:30 de la evidencia 2.',
+   explain: '<b>pedro.lara</b>. A las 09:30 la sesión robada entra en Teams desde 198.51.100.77 y a las 09:31 «Ana» le manda otro código. Desde una cuenta interna el engaño es mucho más creíble. Pedro hizo lo correcto: desconfiar y llamar.'},
+  {q: 'El código de Ana caducaba a los 15 minutos. ¿Eso echa al atacante?', type: 'choice',
+   options: ['Sí, a los 15 minutos se queda fuera', 'No: el código solo servía para canjearlo; lo que tiene ahora son tokens de sesión. Hay que revocar las sesiones de Ana', 'Basta con que Ana cierre el navegador'], correct: 1,
+   wrong: '✗ Piensa qué tiene ahora el atacante: ¿el código o la sesión?',
+   explain: '<b>Hay que revocar las sesiones.</b> Los 15 minutos son el plazo para escribir el código, no la vida de la sesión. Microsoft recomienda revocar los tokens de actualización (<code>revokeSignInSessions</code>, o «Revocar sesiones» en Entra ID) y revisar si registraron algún dispositivo con la cuenta.'},
+  {q: '¿Qué cambio en Valtria corta este ataque para todos?', type: 'choice',
+   options: ['Prohibir las reuniones de Teams', 'Una directiva de acceso condicional que bloquee el flujo de código de dispositivo, excluyendo solo lo que lo necesita (la tele de la sala 2) y las cuentas de emergencia, primero en «Solo informe»', 'Pedir a todos que miren si la web tiene candado'], correct: 1,
+   wrong: '✗ El candado era real. Piensa en el flujo, no en la web.',
+   explain: '<b>Bloquear el flujo con acceso condicional</b> (Condiciones › Flujos de autenticación › Flujo de código de dispositivo · Conceder › Bloquear acceso). Microsoft recomienda bloquearlo siempre que se pueda y permitirlo solo donde haga falta. Y para las personas: un código que te manda otra persona no se escribe nunca.'},
+], 'N4{el_codigo_lo_pidio_otro}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
