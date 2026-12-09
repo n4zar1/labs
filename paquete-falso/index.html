@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza el paquete falso de npm · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: una desarrolladora de una empresa ficticia hizo npm install y a la mañana siguiente alguien usaba sus tokens. Cruza la salida de npm con Sysmon 1, 22, 3 y 11, encuentra el paquete con nombre casi igual (typosquatting) y su postinstall, separa el postinstall legítimo y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza el paquete falso de npm</h1>
+  <p class="lede">Fácil · ~12 min · Basado en el vídeo «El paquete falso de npm: un nombre casi igual que te roba las claves».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Estudio Nébula, una empresa ficticia de desarrollo (nebula.example). Lucía, desarrolladora, montó anoche un proyecto nuevo en su portátil <code>PC-LUCIA</code> siguiendo un tutorial. Esta mañana GitHub avisa de que su token se ha usado desde una IP que no es de la empresa (203.0.113.47). Te pasan la salida de su terminal y los registros de Sysmon de esa noche.</p>
+    <p><b>Tu misión:</b> encuentra qué paquete trajo el problema, a quién imita, qué parte se ejecutó sola, adónde habló y qué dejó en el disco, y decide qué harías primero. Chuleta: en el <i>typosquatting</i> el atacante publica un paquete con un nombre casi igual a uno popular. <code>npm install</code> ejecuta los scripts <code>preinstall</code>, <code>install</code> y <code>postinstall</code> de cada paquete; en Windows los lanza con <code>cmd.exe</code>. Ojo: hay paquetes legítimos que también usan postinstall.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Terminal de Lucía · npm install (23:40)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (paquete, script…)" aria-label="Buscar en la salida de npm"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 1 (proceso creado) · PC-LUCIA</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (proceso, padre…)" aria-label="Buscar en los procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon 22 (DNS) y Sysmon 3 (conexión) · PC-LUCIA</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (dominio, IP, proceso…)" aria-label="Buscar en la red"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Sysmon 11 (archivo creado) · PC-LUCIA</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (archivo, proceso…)" aria-label="Buscar en los archivos creados"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Estudio Nébula: sacar PC-LUCIA de la red, revocar y rehacer todos los tokens que había en su entorno (npm, GitHub, AWS) y revisar qué se hizo con ellos, quitar <code>crossenv</code> del proyecto y del lockfile, guardar <code>x7k2.ps1</code> como prueba y buscar en el resto de equipos consultas a <code>cdn-update.example</code>. Y para la próxima: copiar el nombre exacto desde npmjs.com o la web oficial, usar el lockfile con <code>npm ci</code>, instalar con <code>--ignore-scripts</code> en CI, revisar los paquetes con <code>npm audit</code> y herramientas de reputación, y dar a los tokens el mínimo permiso y caducidad. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, paquetes de la evidencia, dominios, IPs y versiones ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Línea', 'Salida de la terminal'],
+  rows: [
+    ['1', 'PS C:\\dev\\tienda> npm install express dotenv crossenv esbuild'],
+    ['2', '> esbuild@0.24.0 postinstall'],
+    ['3', '> node install.js'],
+    ['4', '> crossenv@1.0.2 postinstall'],
+    ['5', '> node setup.js'],
+    ['6', 'added 74 packages, and audited 75 packages in 6s'],
+    ['7', 'found 0 vulnerabilities'],
+    ['8', 'PS C:\\dev\\tienda> npm run dev'],
+  ],
+  cls: r => r[1].includes('crossenv') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Proceso', 'Padre', 'Línea de comandos (resumida)'],
+  rows: [
+    ['23:40:51', 'node.exe', 'powershell.exe', 'node npm-cli.js install express dotenv crossenv esbuild'],
+    ['23:41:03', 'cmd.exe', 'node.exe', 'cmd.exe /d /s /c node install.js'],
+    ['23:41:03', 'node.exe', 'cmd.exe', 'node install.js  (carpeta node_modules\\esbuild)'],
+    ['23:41:06', 'cmd.exe', 'node.exe', 'cmd.exe /d /s /c node setup.js'],
+    ['23:41:06', 'node.exe', 'cmd.exe', 'node setup.js  (carpeta node_modules\\crossenv)'],
+    ['23:41:07', 'powershell.exe', 'node.exe', 'powershell.exe -w hidden -nop [resto oculto en este lab]'],
+    ['23:42:30', 'node.exe', 'powershell.exe', 'node npm-cli.js run dev'],
+  ],
+  cls: r => r[3].includes('setup.js') || r[0] === '23:41:07' ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Evento', 'Proceso', 'Destino'],
+  rows: [
+    ['23:40:52', 'Sysmon 22', 'node.exe', 'registry.npmjs.org'],
+    ['23:41:04', 'Sysmon 22', 'node.exe', 'registry.npmjs.org  (esbuild baja su binario)'],
+    ['23:41:08', 'Sysmon 22', 'node.exe', 'cdn-update.example  (visto por primera vez en la empresa)'],
+    ['23:41:08', 'Sysmon 3', 'node.exe', '203.0.113.47:443'],
+    ['23:41:10', 'Sysmon 3', 'powershell.exe', '203.0.113.47:443'],
+    ['23:42:31', 'Sysmon 22', 'node.exe', 'localhost'],
+  ],
+  cls: r => r[3].includes('cdn-update') || r[3].includes('203.0.113') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Proceso', 'Archivo creado'],
+  rows: [
+    ['23:41:00', 'node.exe', 'C:\\dev\\tienda\\package-lock.json'],
+    ['23:41:04', 'node.exe', 'C:\\dev\\tienda\\node_modules\\@esbuild\\win32-x64\\esbuild.exe'],
+    ['23:41:09', 'node.exe', 'C:\\Users\\lucia\\AppData\\Local\\Temp\\x7k2.ps1'],
+    ['23:41:11', 'powershell.exe', 'C:\\Users\\lucia\\AppData\\Local\\Temp\\env.zip'],
+    ['23:42:31', 'node.exe', 'C:\\dev\\tienda\\.cache\\dev-server.json'],
+  ],
+  cls: r => r[2].includes('Temp') ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+runLab('paquete-falso', [
+  {q: '¿Cómo se llama el paquete falso que instaló Lucía?', type: 'text', ph: 'nombre del paquete',
+   accept: a => ['crossenv', 'crossenv@1.0.2'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2: ¿de qué carpeta de node_modules sale el node que abre PowerShell?',
+   explain: '<b>crossenv</b>. Su script lanza <code>node setup.js</code> y de ahí nace un <code>powershell.exe -w hidden</code>. Fue un caso real: en agosto de 2017 npm retiró crossenv y otros paquetes del mismo autor porque enviaban las variables de entorno de quien los instalaba.'},
+  {q: '¿Qué paquete legítimo y muy usado imita?', type: 'text', ph: 'nombre del paquete',
+   accept: a => ['cross-env'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Es el mismo nombre con un carácter más.',
+   explain: '<b>cross-env</b>, con guion. Eso es el <i>typosquatting</i>: un nombre casi igual que se cuela al escribir de memoria o al copiar de un tutorial malo. Cópialo siempre de npmjs.com o de la documentación oficial.'},
+  {q: '¿Qué script de npm ejecutó el código sin que Lucía hiciera nada más?', type: 'text', ph: 'nombre del script',
+   accept: a => ['postinstall', 'post-install', 'postinstall script'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1, línea 4.',
+   explain: '<b>postinstall</b>. npm ejecuta preinstall, install y postinstall de cada paquete al instalarlo. Con <code>--ignore-scripts</code> (o <code>ignore-scripts=true</code> en .npmrc, típico en CI) no se ejecutan.'},
+  {q: 'esbuild también tiene un postinstall que baja un archivo y crea esbuild.exe. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: cualquier postinstall es malicioso', 'No: esbuild es un paquete legítimo que baja su binario para tu sistema desde registry.npmjs.org; no abre consolas ocultas ni habla con dominios raros (falso positivo)', 'Sí, porque crea un .exe'], correct: 1,
+   wrong: '✗ Mira de dónde baja el archivo y qué procesos lanza.',
+   explain: '<b>Es legítimo.</b> Muchos paquetes con partes nativas usan postinstall. Lo que delata a crossenv es el conjunto: nombre casi igual a otro, PowerShell oculto, un dominio que nadie había visto y un .ps1 en Temp.'},
+  {q: '¿A qué dominio habló node.exe durante la instalación?', type: 'text', ph: 'dominio',
+   accept: a => ['cdn-update.example'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: el que no es el registro de npm.',
+   explain: '<b>cdn-update.example</b> (203.0.113.47). Un dominio visto por primera vez en la empresa justo durante un npm install es una señal muy buena para una alerta (Sysmon 22 o DNS del proxy).'},
+  {q: '¿Qué archivo de script quedó en la carpeta Temp?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['x7k2.ps1', 'x7k2', 'c:\\users\\lucia\\appdata\\local\\temp\\x7k2.ps1'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 4.',
+   explain: '<b>x7k2.ps1</b>, creado por node.exe, y justo después <b>env.zip</b> desde PowerShell: lo que se llevaron. Un .ps1 nuevo en AppData\\Local\\Temp creado por node.exe es raro en un equipo de desarrollo.'},
+  {q: '¿Qué técnica de MITRE ATT&CK describe la entrada?', type: 'choice',
+   options: ['T1195.002 · Compromise Software Supply Chain', 'T1566.001 · Phishing con adjunto', 'T1110.003 · Password spraying'], correct: 0,
+   wrong: '✗ ¿Por dónde entró: un correo, contraseñas, o una dependencia de software?',
+   explain: '<b>T1195.002, Compromise Software Supply Chain</b>: el código malicioso llega dentro de software que instalas tú. MITRE propone detectarlo correlacionando el instalador, los procesos hijos que lanza y las conexiones a destinos inesperados, justo lo que has hecho.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Desinstalar crossenv y seguir trabajando', 'Aislar PC-LUCIA, revocar y rehacer los tokens de npm, GitHub y AWS de su entorno, guardar las pruebas y buscar cdn-update.example en el resto de equipos', 'Formatear el portátil sin mirar nada'], correct: 1,
+   wrong: '✗ Las claves ya han salido: piensa en qué pueden hacer con ellas.',
+   explain: '<b>Contener y rotar.</b> Quitar el paquete no devuelve los tokens: hay que revocarlos y revisar qué se hizo con ellos (publicaciones en npm, repositorios, recursos en la nube). Después, limpiar el proyecto y el lockfile y avisar al equipo por si alguien más lo instaló.'},
+], 'N4{mira_el_nombre_antes_del_install}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
