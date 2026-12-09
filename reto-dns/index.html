@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto SOC: el túnel en el DNS · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: seis nombres en el registro DNS de un portátil y uno es un túnel que saca datos. Mira la longitud del nombre, el dominio, el ritmo y el tipo TXT, y encuentra el programa que lo hace.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}pre.code{margin:0;padding:16px 18px;overflow:auto;font:500 14px/1.6 var(--mono);color:var(--fg2)}pre.code b{color:var(--alert);font-weight:700}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-academia" href="https://academiaciber.com">Academia</a></nav>
+  </header>
+
+  <h1>Reto SOC: el túnel en el DNS</h1>
+  <p class="lede">Fácil · ~12 min · Basado en el vídeo «Una de estas seis consultas DNS es un túnel que saca datos. Tienes diez segundos».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talleres Norte, una empresa ficticia (dominio interno <code>norte.example</code>). Es sábado 19/12, 23:40, y estás de guardia desde casa. Salta una alerta en el chat: el portátil <code>PORTATIL-RRHH-03</code> (192.168.10.37, de Lucía, de RR. HH.) hace consultas DNS raras. Sacas del registro del servidor DNS de la empresa (<code>DNS01</code>, resolutor 10.0.0.53) la última hora de ese equipo: quedan seis nombres, los seis del vídeo. Uno es un túnel.</p>
+    <p><b>Tu misión:</b> encuentra el túnel, explica por qué los nombres «feos» o muy repetidos no lo son, y averigua qué programa del portátil lo hace. El método del analista: un nombre raro, muchas consultas o el tipo TXT, por separado, no prueban nada. Júntalos.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Resumen del SIEM · index=dns src=192.168.10.37 · 19/12 22:40 → 23:40</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (nombre, tipo…)" aria-label="Buscar en el resumen"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · DNS01 · registro analítico del servidor DNS · evento 257 RESPONSE_SUCCESS · Destination=192.168.10.37 (extracto)</h3>
+      <span class="tools"><input id="q2" placeholder="Filtrar (QNAME, QTYPE, hora…)" aria-label="Filtrar el registro DNS"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · PORTATIL-RRHH-03 · Sysmon evento 22 (DNSEvent): qué programa pregunta cada nombre</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (programa, nombre…)" aria-label="Buscar en Sysmon 22"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Fichas de los dominios (RDAP y CMDB de la empresa)</h3></div>
+    <pre class="code">akamaiedge.net        Registrado: 04/10/2001 · Registrador: MarkMonitor Inc. · Akamai (red de entrega de contenidos)
+                      Sus nombres (e3528.dscg.akamaiedge.net) son feos a propósito: los usan Microsoft, Apple y
+                      miles de webs para servir descargas. Datos reales de RDAP (9/12/2026).
+microsoft.com         Teams y Windows Update: en la lista de dominios aprobados de la empresa.
+google.com            Navegación: permitida.
+norte.example         Dominio interno de Talleres Norte. intranet.norte.example = Portal del empleado
+                      (se recarga sola cada pocos minutos mientras la pestaña está abierta).
+<b>zonadatos.example</b>     Registrado: <b>16/12/2026</b> (hace 3 días) · titular oculto · no está en ninguna lista aprobada.
+                      Servidor de nombres propio: ns1.zonadatos.example.
+REGLA DE LA EMPRESA   Los equipos solo pueden usar el resolutor interno 10.0.0.53. El cortafuegos aún NO bloquea
+                      el puerto 53 hacia fuera (tarea pendiente FW-214).</pre>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p><b>La solución, entera.</b> El túnel es la <b>fila 4</b>: nombres de 73 caracteres (dos etiquetas en base32, de 34 y 20 letras), <b>distintos en cada consulta</b> y siempre hacia el mismo dominio, <code>zonadatos.example</code>, registrado hace tres días. Llegan <b>cada 5 segundos exactos</b> (720 por hora) y piden registros <b>TXT</b>, que traen texto de vuelta. Sysmon 22 dice quién pregunta: <code>synchelper.exe</code>, en <code>AppData\Roaming\SyncHelper</code> de Lucía, no un navegador ni un programa de Windows. Cada nombre lleva un trozo de datos codificado; el servidor de <code>zonadatos.example</code> los recibe a través del resolutor de la empresa y los vuelve a juntar. Técnicas <b>T1071.004</b> (Application Layer Protocol: DNS) y <b>T1048</b> (Exfiltration Over Alternative Protocol) de MITRE ATT&amp;CK.</p>
+    <p><b>Los despistes.</b> La 2 (<code>e3528.dscg.akamaiedge.net</code>) parece basura, pero es Akamai: dominio de 2001 y nombres así por diseño, 9 consultas sueltas, tipo A, desde <code>svchost.exe</code> (descargas de Windows). La 6 (<code>intranet.norte.example</code>) se repite mucho (41/h), pero es la intranet de la empresa, desde <code>msedge.exe</code>, a ratos y no a ritmo fijo. Ni lo feo ni lo repetido bastan: el túnel junta longitud + nombre que cambia + un solo dominio nuevo + ritmo fijo + TXT + un programa raro.</p>
+    <p><b>Lo que haría el analista:</b> aislar el portátil de la red (sin apagarlo: la memoria es una prueba), bloquear <code>zonadatos.example</code> en el resolutor 10.0.0.53, guardar los registros del DNS y de Sysmon, y averiguar desde cuándo hay consultas y qué se ha llevado. Para la próxima: alerta con nombres de más de 50 caracteres o más de 200 consultas por hora a un mismo dominio, y cerrar el 53 y el DNS sobre HTTPS hacia fuera para que todo pase por los resolutores internos. Falsos positivos a esperar: CDN, antivirus que consultan reputación por DNS y telemetría.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, dominios .example, equipos, programas e IPs (rangos privados y de documentación) ficticios, salvo la ficha pública de akamaiedge.net; nada sale de tu navegador. Practica solo en sistemas propios o con permiso. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const T = ['chmzwsjqgq2urgutbmemh5yeg2bg3z4tk2.ognymii7g5a56h67x3la', 'pfb5y4hqi6s4zsk54ttcent2g5e54bl3re.fik3s5hm6e3jayscwqnq', 'udbrnems5iuqts36dojc5hgq5yuvxl4vg4.2cxfu3x5xcsqrfozckk6', 'gfc3ciupcrmjpsh4ie4tzowgpqiw5o4td4.hme7iyr7w4d3botpgz2i', 'oj5l6frz4eapfrp7kzq53bigl3br7vptle.tbhedf5ecfy7txvrjhdc', 'xlhv7wq5gnckryubn7eb7ollkykemqgk72.ne3wmujmacqt35lezb4q', 'r4yug6izjdznpgfwj6zxg6cjb6kv74jris.vt7yszybomxkmaicsewv', '6xz256eewxjmsjxry7vluwc35rf4fu7cin.xiz4qulp7bk5nurtax3i'].map(s => s + '.zonadatos.example');
+
+makeTable({
+  el: $('ev1'),
+  cols: ['#', 'Nombre consultado (ejemplo)', 'Tipo', 'Consultas/h', 'Ritmo', 'Largo del nombre'],
+  rows: [
+    ['1', 'www.google.com', 'A', '18', 'suelto, a ratos', '14'],
+    ['2', 'e3528.dscg.akamaiedge.net', 'A', '9', 'suelto, a ratos', '25'],
+    ['3', 'teams.microsoft.com', 'A', '24', 'suelto, a ratos', '19'],
+    ['4', T[0], 'TXT', '720', 'cada 5 s exactos', '73'],
+    ['5', 'download.windowsupdate.com', 'A', '6', 'suelto', '26'],
+    ['6', 'intranet.norte.example', 'A', '41', 'a ratos, con huecos', '22'],
+  ],
+  filters: [{el: $('q1'), test: q()}],
+});
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'QNAME', 'QTYPE', 'RCODE'],
+  rows: [
+    ['23:38:00', T[0], '16 (TXT)', '0'],
+    ['23:38:02', 'intranet.norte.example', '1 (A)', '0'],
+    ['23:38:04', 'teams.microsoft.com', '1 (A)', '0'],
+    ['23:38:05', T[1], '16 (TXT)', '0'],
+    ['23:38:09', 'e3528.dscg.akamaiedge.net', '1 (A)', '0'],
+    ['23:38:10', T[2], '16 (TXT)', '0'],
+    ['23:38:15', T[3], '16 (TXT)', '0'],
+    ['23:38:17', 'www.google.com', '1 (A)', '0'],
+    ['23:38:20', T[4], '16 (TXT)', '0'],
+    ['23:38:21', 'intranet.norte.example', '1 (A)', '0'],
+    ['23:38:25', T[5], '16 (TXT)', '0'],
+    ['23:38:28', 'download.windowsupdate.com', '1 (A)', '0'],
+    ['23:38:30', T[6], '16 (TXT)', '0'],
+    ['23:38:35', T[7], '16 (TXT)', '0'],
+  ],
+  cls: () => '',
+  filters: [{el: $('q2'), test: q()}],
+});
+makeTable({
+  el: $('ev3'),
+  cols: ['UtcTime', 'Image', 'QueryName', 'QueryStatus'],
+  rows: [
+    ['2026-12-19 22:38:00', 'C:\\Users\\lucia.romero\\AppData\\Roaming\\SyncHelper\\synchelper.exe', T[0], '0'],
+    ['2026-12-19 22:38:02', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'intranet.norte.example', '0'],
+    ['2026-12-19 22:38:04', 'C:\\Program Files\\WindowsApps\\MSTeams_8wekyb3d8bbwe\\ms-teams.exe', 'teams.microsoft.com', '0'],
+    ['2026-12-19 22:38:05', 'C:\\Users\\lucia.romero\\AppData\\Roaming\\SyncHelper\\synchelper.exe', T[1], '0'],
+    ['2026-12-19 22:38:09', 'C:\\Windows\\System32\\svchost.exe', 'e3528.dscg.akamaiedge.net', '0'],
+    ['2026-12-19 22:38:17', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'www.google.com', '0'],
+    ['2026-12-19 22:38:28', 'C:\\Windows\\System32\\svchost.exe', 'download.windowsupdate.com', '0'],
+  ],
+  filters: [{el: $('q3'), test: q()}],
+});
+
+const n = a => norm(a).replace(/\s/g, '');
+runLab('reto-dns', [
+  {q: '¿Qué fila es el túnel? (número del 1 al 6)', type: 'text', ph: 'número',
+   accept: a => ['4', 'la4', 'fila4', 'cuatro'].includes(n(a)),
+   hint: 'Busca la que junta todo: nombre larguísimo, muchas consultas, ritmo fijo y un tipo distinto de los demás.',
+   explain: '<b>La 4.</b> Es la única con un nombre de 73 caracteres, 720 consultas por hora a ritmo fijo y tipo TXT. Ahora, pieza a pieza.'},
+  {q: '¿A qué dominio van todas las consultas del túnel?', type: 'text', ph: 'dominio',
+   accept: a => n(a).replace(/^\./, '').endsWith('zonadatos.example') || n(a) === 'zonadatos',
+   hint: 'Evidencia 2: mira cómo acaban los QNAME de tipo 16.',
+   explain: '<b>zonadatos.example.</b> El principio del nombre cambia en cada consulta, pero el final es siempre el mismo: es el dominio del que recibe los datos. Según la evidencia 4, se registró hace tres días.'},
+  {q: '¿Cada cuántos segundos llega una consulta del túnel?', type: 'text', ph: 'segundos',
+   accept: a => ['5', '5s', '5seg', '5segundos', 'cinco', 'cincosegundos'].includes(n(a)),
+   hint: 'Evidencia 2: resta las horas de dos filas TXT seguidas.',
+   explain: '<b>Cada 5 segundos exactos</b> (23:38:00, :05, :10…). Una persona navega a ratos; un programa que saca datos a trozos va con reloj. 3.600 / 5 = 720 por hora.'},
+  {q: '¿Qué tipo de registro piden las consultas del túnel?', type: 'text', ph: 'tipo',
+   accept: a => ['txt', '16', 'qtype16', 'tipotxt'].includes(n(a)),
+   hint: 'Columna QTYPE de la evidencia 2.',
+   explain: '<b>TXT (QTYPE 16).</b> Un registro de texto libre: sirve para traer de vuelta órdenes o datos. Un portátil normal casi solo pide A y AAAA (direcciones).'},
+  {q: 'La fila 2 (e3528.dscg.akamaiedge.net) parece basura. ¿Por qué no es el túnel?', type: 'choice',
+   options: ['Porque los nombres cortos nunca son peligrosos', 'Porque es Akamai, una red de descargas de 2001: nombres feos por diseño, pocas consultas, tipo A y desde svchost.exe', 'Porque empieza por una letra'], correct: 1,
+   wrong: '✗ Mira su ficha (evidencia 4), su ritmo (evidencia 1) y quién lo pregunta (evidencia 3).',
+   explain: '<b>Un nombre feo no basta.</b> Las CDN (Akamai, CloudFront…) usan nombres así siempre. Es el falso positivo más típico de las reglas de «nombre aleatorio».'},
+  {q: 'La fila 6 (intranet.norte.example) sale 41 veces por hora. ¿Por qué es normal?', type: 'choice',
+   options: ['Porque es la intranet de la empresa, abierta en Edge, a ratos y sin ritmo fijo', 'Porque 41 es un número pequeño', 'Porque los dominios .example nunca son peligrosos'], correct: 0,
+   wrong: '✗ El número solo no dice nada. Mira qué es y quién lo pregunta.',
+   explain: '<b>Repetirse no basta.</b> Una pestaña de la intranet que se recarga sola genera muchas consultas, pero al dominio de la empresa, desde el navegador y sin reloj fijo.'},
+  {q: '¿Qué programa del portátil hace las consultas del túnel? (nombre del .exe)', type: 'text', ph: 'programa.exe',
+   accept: a => n(a).includes('synchelper'),
+   hint: 'Evidencia 3: el campo Image de las filas que preguntan por zonadatos.example.',
+   explain: '<b>synchelper.exe</b>, en <code>AppData\\Roaming\\SyncHelper</code> del perfil de Lucía: ni un navegador ni un programa de Windows. Sysmon 22 no dice el tipo de registro, pero sí quién pregunta: por eso se cruzan las dos fuentes.'},
+  {q: '¿Qué técnicas de MITRE ATT&CK describen usar el DNS como canal y sacar datos por él?', type: 'choice',
+   options: ['T1071.004 Application Layer Protocol: DNS y T1048 Exfiltration Over Alternative Protocol', 'T1110 Brute Force y T1078 Valid Accounts', 'T1486 Data Encrypted for Impact y T1490 Inhibit System Recovery'], correct: 0,
+   wrong: '✗ Piensa en «protocolo de aplicación» y en «exfiltración».',
+   explain: '<b>T1071.004 y T1048.</b> El DNS casi nunca se bloquea, así que el que ataca esconde ahí sus mensajes: los datos van en el nombre y las respuestas TXT traen las órdenes.'},
+  {q: '¿Qué haces primero?', type: 'choice',
+   options: ['Borrar synchelper.exe y cerrar la alerta', 'Aislar el portátil sin apagarlo, bloquear zonadatos.example en el resolutor y guardar los registros del DNS y de Sysmon', 'Esperar al lunes para preguntar a Lucía'], correct: 1,
+   wrong: '✗ Borrar el programa destruye pruebas y no dice qué se ha llevado ni desde cuándo.',
+   explain: '<b>Contener sin borrar pruebas.</b> Luego, averiguar desde cuándo hay consultas y qué datos salieron, y dejar la regla: nombres de más de 50 caracteres o +200 consultas/h a un dominio, y DNS solo por los resolutores internos.'},
+], 'N4{el_dns_tambien_saca_datos}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
