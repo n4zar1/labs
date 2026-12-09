@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto SOC: la orden codificada de Nochebuena · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: seis órdenes de PowerShell en Sysmon 1 y una viene codificada. Mira quién la lanza y sus parámetros, separa el script con Bypass que es legítimo y descubre qué la habría parado (registro de bloques de script, AMSI y reglas ASR).">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}pre.code{margin:0;padding:16px 18px;overflow:auto;font:500 14px/1.6 var(--mono);color:var(--fg2);white-space:pre-wrap;word-break:break-all}pre.code b{color:var(--alert);font-weight:700}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-academia" href="https://academiaciber.com">Academia</a></nav>
+  </header>
+
+  <h1>Reto SOC: la orden codificada de Nochebuena</h1>
+  <p class="lede">Fácil · ~12 min · Basado en el vídeo «Una de estas seis órdenes de PowerShell viene codificada. Tienes diez segundos».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talleres Norte, una empresa ficticia (dominio <code>norte.example</code>). Es la noche del 24 al 25 de diciembre, las 00:40, todos duermen y te toca la guardia. En el SIEM filtras los Sysmon 1 (creación de procesos) de <code>powershell.exe</code> de la última hora: quedan seis órdenes, las seis del vídeo. Una viene codificada.</p>
+    <p><b>Tu misión:</b> encuentra la orden maliciosa, explica por qué la que «asusta» (la del Bypass) es normal y decide qué la habría parado. El método del analista: un parámetro raro solo no prueba nada; mira <b>quién la lanza</b>, <b>qué parámetros lleva</b> y <b>si encaja con lo que hace ese equipo cada día</b>.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · SIEM · Sysmon evento 1 · Image = powershell.exe · 24/12 23:50 → 25/12 00:40</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (padre, usuario, parámetro…)" aria-label="Buscar en Sysmon 1"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Comprobaciones de la fila 2 en SRV-SISTEMAS (PowerShell del equipo de TI)</h3></div>
+    <pre class="code">PS&gt; Get-AuthenticodeSignature \\srv-sistemas\scripts\Inventario-Equipos.ps1
+Status            : Valid
+SignerCertificate : CN=Sistemas Norte (TI), O=Talleres Norte
+TimeStamp         : 03/03/2024
+
+PS&gt; Get-ScheduledTask Inventario | Get-ScheduledTaskInfo
+TaskName      : Inventario
+TaskPath      : \Sistemas\
+LastRunTime   : 25/12/2026 0:30:02
+NextRunTime   : 26/12/2026 0:30:00
+Trigger       : diario, 00:30 · desde 03/2024 · cuenta SYSTEM
+
+Historial (SIEM, últimos 30 días): la misma línea de órdenes, cada noche a las 00:30, en los 214 equipos.
+Nota de Microsoft (about_Execution_Policies): la política de ejecución «no es una barrera de seguridad»; evita que se ejecuten scripts sin querer, pero cualquiera la puede saltar.</pre>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · PC-VENTAS-04 · árbol de procesos y correo (EDR)</h3>
+      <span class="tools"><input id="q3" placeholder="Filtrar (proceso, archivo…)" aria-label="Filtrar el árbol"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Microsoft-Windows-PowerShell/Operational · evento 4104 (registro de bloques de script) · laboratorio de pruebas con la directiva activada</h3></div>
+    <pre class="code">Creating Scriptblock text (1 of 1):
+# Reto N4zar1 (laboratorio): aqui iria una descarga desde internet seguida de su ejecucion.
+# Nada de esto es real. labs.n4zar1.com/reto-powershell
+ScriptBlock ID: 7c1e5b2a-0d4f-4c11-9e2b-5a1f00c0ffee
+Path:
+
+En PC-VENTAS-04 la directiva «Activar el registro de bloques de script» estaba <b>desactivada</b>: no hay 4104 de la fila 5. El texto de arriba es el Base64 de la fila 5, descifrado (Base64 de texto UTF-16LE). En un ataque real, ahí verías la descarga y la ejecución. La regla ASR «Bloquear que todas las aplicaciones de Office creen procesos secundarios» (d4f940ab-401b-4efc-aadc-ad5f3c50688a) estaba en modo <b>auditoría</b>.</pre>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p><b>La solución, entera.</b> La maliciosa es la <b>fila 5</b>: <code>powershell.exe -NoP -W Hidden -EncodedCommand</code> + un bloque largo en Base64, lanzada por <code>WINWORD.EXE</code> en <code>PC-VENTAS-04</code> con el usuario de Juan Martín, justo después de abrir <code>Felicitacion-navidena.docm</code>, un adjunto que llegó por Outlook. Tres señales juntas: <b>Office como padre</b> (Word no tiene por qué abrir PowerShell), <b>ventana oculta y sin perfil</b> (que no se vea nada) y <b>la orden codificada</b> (que no se lea en el registro). Descifrada, descarga algo de internet y lo ejecuta. Técnicas <b>T1059.001</b> (Command and Scripting Interpreter: PowerShell) y <b>T1027.010</b> (Obfuscated Files or Information: Command Obfuscation) de MITRE ATT&amp;CK.</p>
+    <p><b>El despiste.</b> La fila 2 lleva <code>-ExecutionPolicy Bypass</code>, que asusta, pero es el inventario de sistemas: script <b>firmado</b> por el equipo de TI, tarea programada de cada noche a las 00:30 desde 2024, lanzado por <code>svchost.exe</code> (el Programador de tareas) como SYSTEM en todos los equipos. La política de ejecución no es una barrera de seguridad: saltársela no prueba nada por sí solo.</p>
+    <p><b>Lo que haría el analista:</b> aislar PC-VENTAS-04 sin apagarlo, buscar ese adjunto en otros buzones y borrarlo, bloquear el dominio de descarga y guardar Sysmon y el EDR. Para la próxima: activar el <b>registro de bloques de script (4104)</b> por GPO (Plantillas administrativas › Componentes de Windows › Windows PowerShell), que guarda la orden ya descifrada; dejar <b>AMSI</b> con un antivirus que lo use, que analiza el código en claro antes de ejecutarlo; y pasar a <b>bloqueo</b> las reglas ASR de Office (procesos secundarios, d4f940ab…; Outlook, 26190899…) y la de scripts ofuscados (5beb7efe…). Falsos positivos a esperar: algunas herramientas de gestión y agentes de software usan <code>-EncodedCommand</code>; por eso la regla junta el padre de Office con la orden codificada.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, equipos, usuarios, dominios .example e IPs (rangos privados y de documentación) ficticios. El Base64 de la fila 5 solo contiene un comentario inofensivo. Nada sale de tu navegador. Practica solo en sistemas propios o con permiso. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const B64 = 'IwAgAFIAZQB0AG8AIABOADQAegBhAHIAMQAgACgAbABhAGIAbwByAGEAdABvAHIAaQBvACkAOgAgAGEAcQB1AGkAIABpAHIAaQBhACAAdQBuAGEAIABkAGUAcwBjAGEAcgBnAGEAIABkAGUAcwBkAGUAIABpAG4AdABlAHIAbgBlAHQA';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['#', 'UtcTime', 'Computer', 'User', 'ParentImage', 'CommandLine'],
+  rows: [
+    ['1', '2026-12-24 22:51:14', 'PC-SIS-02', 'NORTE\\lucia.adm', 'C:\\Windows\\explorer.exe', 'powershell.exe Get-Service Spooler | Restart-Service'],
+    ['2', '2026-12-24 23:30:02', 'PC-SIS-02', 'NT AUTHORITY\\SYSTEM', 'C:\\Windows\\System32\\svchost.exe', 'powershell.exe -ExecutionPolicy Bypass -File \\\\srv-sistemas\\scripts\\Inventario-Equipos.ps1'],
+    ['3', '2026-12-24 23:02:40', 'PC-SIS-02', 'NORTE\\lucia.adm', 'C:\\Windows\\explorer.exe', 'powershell.exe Update-Module -Name Az.Accounts -Force'],
+    ['4', '2026-12-24 23:11:05', 'PC-SIS-02', 'NORTE\\lucia.adm', 'C:\\Windows\\explorer.exe', 'powershell.exe Get-ADUser jmartin -Properties LastLogonDate'],
+    ['5', '2026-12-24 23:38:51', 'PC-VENTAS-04', 'NORTE\\jmartin', 'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE', 'powershell.exe -NoP -W Hidden -EncodedCommand ' + B64],
+    ['6', '2026-12-24 23:20:33', 'PC-SIS-02', 'NORTE\\lucia.adm', 'C:\\Windows\\explorer.exe', 'powershell.exe Test-NetConnection srv-ficheros -Port 445'],
+  ],
+  filters: [{el: $('q1'), test: q()}],
+});
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora (UTC)', 'Proceso', 'Padre', 'Detalle'],
+  rows: [
+    ['23:37:58', 'OUTLOOK.EXE', 'explorer.exe', 'Correo de «Felicitaciones RR. HH.» <felicitaciones@tarjetas-norte.example>, adjunto Felicitacion-navidena.docm'],
+    ['23:38:44', 'WINWORD.EXE', 'OUTLOOK.EXE', 'Abre ...\\INetCache\\Content.Outlook\\Felicitacion-navidena.docm (macros activadas)'],
+    ['23:38:51', 'powershell.exe', 'WINWORD.EXE', '-NoP -W Hidden -EncodedCommand (fila 5)'],
+    ['23:38:53', 'powershell.exe', 'WINWORD.EXE', 'Conexión saliente a 203.0.113.45:443 (Sysmon 3)'],
+  ],
+  filters: [{el: $('q3'), test: q()}],
+});
+
+const n = a => norm(a).replace(/\s/g, '');
+runLab('reto-powershell', [
+  {q: '¿Qué fila es la orden maliciosa? (número del 1 al 6)', type: 'text', ph: 'número',
+   accept: a => ['5', 'la5', 'fila5', 'cinco'].includes(n(a)),
+   hint: 'Mira la columna ParentImage: ¿qué programa no debería abrir nunca una consola de PowerShell?',
+   explain: '<b>La 5.</b> Es la única lanzada por un programa de Office y la única con la orden codificada. Ahora, pieza a pieza.'},
+  {q: '¿Qué programa lanza la fila 5? (nombre del .exe padre)', type: 'text', ph: 'programa.exe',
+   accept: a => n(a).includes('winword') || n(a) === 'word' || n(a) === 'elword',
+   hint: 'Evidencia 1, columna ParentImage de la fila 5.',
+   explain: '<b>WINWORD.EXE</b>, Microsoft Word. Un documento no tiene por qué abrir PowerShell: es el patrón de las macros maliciosas (CISA lo describe, por ejemplo, en Emotet).'},
+  {q: '¿Qué parámetro hace que la orden no se pueda leer en el registro?', type: 'choice',
+   options: ['-NoP (sin perfil)', '-EncodedCommand (la orden en Base64)', '-W Hidden (ventana oculta)'], correct: 1,
+   wrong: '✗ Ese parámetro esconde otra cosa. ¿Cuál convierte el texto de la orden en un bloque de letras?',
+   explain: '<b>-EncodedCommand.</b> PowerShell acepta la orden como Base64 de texto UTF-16LE (about_PowerShell_exe). En Sysmon 1 solo ves el bloque, no lo que hace. <code>-W Hidden</code> esconde la ventana y <code>-NoP</code> se salta el perfil.'},
+  {q: 'La fila 2 lleva -ExecutionPolicy Bypass. ¿Por qué no es maliciosa?', type: 'choice',
+   options: ['Porque Bypass nunca se usa en ataques', 'Porque es el inventario de TI: script firmado, tarea programada de cada noche desde 2024, lanzado por svchost como SYSTEM en todos los equipos', 'Porque los scripts en red siempre son seguros'], correct: 1,
+   wrong: '✗ Bypass se usa en ataques y en administración. Mira la evidencia 2.',
+   explain: '<b>Un parámetro que asusta no basta.</b> La política de ejecución no es una barrera de seguridad (Microsoft); lo que cuenta es que el script está firmado por TI, se repite igual cada noche y lo lanza el Programador de tareas.'},
+  {q: '¿Qué adjunto abrió Juan antes de la fila 5? (nombre del archivo)', type: 'text', ph: 'archivo',
+   accept: a => n(a).includes('felicitacion'),
+   hint: 'Evidencia 3: lo que abre WINWORD.EXE.',
+   explain: '<b>Felicitacion-navidena.docm</b>, llegado por Outlook. La extensión <code>.docm</code> es un Word con macros: la puerta de entrada.'},
+  {q: '¿Qué evento guarda la orden ya descifrada, si activas su directiva?', type: 'text', ph: 'número de evento',
+   accept: a => ['4104', 'evento4104', 'id4104'].includes(n(a)),
+   hint: 'Evidencia 4: registro de bloques de script, en Microsoft-Windows-PowerShell/Operational.',
+   explain: '<b>El 4104.</b> El registro de bloques de script guarda el código que PowerShell va a ejecutar, ya sin Base64. Se activa por GPO en Plantillas administrativas › Componentes de Windows › Windows PowerShell.'},
+  {q: '¿Qué técnicas de MITRE ATT&CK describen esta orden?', type: 'choice',
+   options: ['T1110 Brute Force y T1078 Valid Accounts', 'T1059.001 PowerShell y T1027.010 Command Obfuscation', 'T1071.004 DNS y T1048 Exfiltration Over Alternative Protocol'], correct: 1,
+   wrong: '✗ Piensa en «intérprete de órdenes» y en «ofuscación».',
+   explain: '<b>T1059.001 y T1027.010.</b> Usar PowerShell para ejecutar código, y esconder la orden (aquí, en Base64) para que no se lea.'},
+  {q: '¿Qué haces primero?', type: 'choice',
+   options: ['Desactivar el inventario de la fila 2 por si acaso', 'Aislar PC-VENTAS-04 sin apagarlo, buscar y borrar ese adjunto en otros buzones, bloquear 203.0.113.45 y guardar Sysmon y el EDR', 'Esperar al día 26 para preguntar a Juan'], correct: 1,
+   wrong: '✗ La fila 2 es legítima, y esperar deja al intruso dos días dentro.',
+   explain: '<b>Contener y buscar a los demás.</b> Si el correo llegó a más gente, habrá más Words abriendo PowerShell. Luego: 4104 activado, AMSI con antivirus y reglas ASR de Office en bloqueo.'},
+], 'N4{la_codificada_la_abrio_word}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
