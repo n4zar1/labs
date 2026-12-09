@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El ticket que se rompe en casa · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: alguien pidió de madrugada los tickets de varias cuentas de servicio de una empresa ficticia (Kerberoasting). Cruza los eventos 4769 con cifrado RC4 (0x17), el inventario de cuentas de servicio y los 4624 de la base de datos, separa el aparato antiguo que solo sabe RC4 y decide qué lo habría parado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>El ticket que se rompe en casa</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Kerberoasting: piden un ticket y rompen la contraseña en casa».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talvia, una empresa ficticia con un controlador de dominio (DC01), una base de datos (SQL01) y unos 40 puestos. Viernes, 08:10: el equipo de base de datos ve que alguien entró de madrugada en SQL01 con la cuenta de servicio <code>svc_sql</code>, y nadie ha tocado esa contraseña desde hace años. Te pasan lo que llegó al SIEM.</p>
+    <p><b>Tu misión:</b> descubre quién pidió los tickets, cuáles, cómo lo delata el cifrado y por qué cayó <code>svc_sql</code> y no las demás. Chuleta: el evento <code>4769</code> se registra en el controlador de dominio cada vez que alguien pide un <i>ticket de servicio</i> de Kerberos. El campo <i>Ticket Encryption Type</i> dice cómo va cifrado: <code>0x11</code> y <code>0x12</code> son AES (lo normal hoy) y <code>0x17</code> es RC4. Pedir un ticket es normal; pedir muchos, en segundos y en RC4, no. Ojo: hay aparatos antiguos que solo saben RC4.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Evento 4769 (se pidió un ticket de servicio) · DC01, copia en el SIEM</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (cuenta, servicio, 0x17…)" aria-label="Buscar en los 4769"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Cuentas de servicio con SPN · Directorio Activo</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (cuenta, SPN, RC4…)" aria-label="Buscar en las cuentas de servicio"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Evento 4624 (inicio de sesión correcto) · SQL01</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (cuenta, tipo, origen…)" aria-label="Buscar en los inicios de sesión de SQL01"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Talvia: aislar PC-ANA y revisar cómo entraron en la sesión de ana.lopez; cambiar ya la contraseña de <code>svc_sql</code> por una de 25 caracteres o más (o pasarla a una cuenta gMSA, que Windows cambia sola) y quitarle permisos que no necesita; revisar qué se hizo en SQL01 entre las 05:47 y las 08:10; configurar AES en las cuentas de servicio y quitar RC4 del dominio (sustituyendo o aislando el NAS antiguo); y dejar una alerta para los 4769 en RC4 de cuentas que no sean de equipo y para una misma cuenta que pide muchos servicios en poco tiempo. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Account Name', 'Service Name', 'Ticket Encryption Type', 'Client Address', 'Status'],
+  rows: [
+    ['Jue 09:01:12', 'luis.r@TALVIA.EXAMPLE', 'FS-01$', '0x12', '::ffff:10.10.20.31', '0x0'],
+    ['Jue 09:14:40', 'marta.g@TALVIA.EXAMPLE', 'svc_sql', '0x12', '::ffff:10.10.20.52', '0x0'],
+    ['Jue 10:02:07', 'svc_nas@TALVIA.EXAMPLE', 'svc_nas', '0x17', '::ffff:10.10.30.9', '0x0'],
+    ['Jue 11:30:55', 'ana.lopez@TALVIA.EXAMPLE', 'FS-01$', '0x12', '::ffff:10.10.20.45', '0x0'],
+    ['Jue 13:45:19', 'luis.r@TALVIA.EXAMPLE', 'svc_web', '0x12', '::ffff:10.10.20.31', '0x0'],
+    ['Jue 18:02:33', 'svc_nas@TALVIA.EXAMPLE', 'svc_nas', '0x17', '::ffff:10.10.30.9', '0x0'],
+    ['Vie 03:12:01', 'ana.lopez@TALVIA.EXAMPLE', 'svc_sql', '0x17', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 03:12:01', 'ana.lopez@TALVIA.EXAMPLE', 'svc_backup', '0x12', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 03:12:02', 'ana.lopez@TALVIA.EXAMPLE', 'svc_web', '0x17', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 03:12:03', 'ana.lopez@TALVIA.EXAMPLE', 'svc_crm', '0x17', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 03:12:04', 'ana.lopez@TALVIA.EXAMPLE', 'svc_print', '0x17', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 03:12:04', 'ana.lopez@TALVIA.EXAMPLE', 'svc_nas', '0x17', '::ffff:10.10.20.45', '0x0'],
+    ['Vie 07:58:41', 'marta.g@TALVIA.EXAMPLE', 'svc_sql', '0x12', '::ffff:10.10.20.52', '0x0'],
+    ['Vie 08:01:10', 'svc_nas@TALVIA.EXAMPLE', 'svc_nas', '0x17', '::ffff:10.10.30.9', '0x0'],
+  ],
+  cls: r => r[3] === '0x17' && r[1].startsWith('ana') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Cuenta', 'SPN', 'Contraseña cambiada', 'Cifrado configurado', 'Grupos'],
+  rows: [
+    ['svc_sql', 'MSSQLSvc/sql01.talvia.example:1433', '12/03/2019 (10 caracteres)', 'sin definir (admite RC4)', 'SQL-Admins'],
+    ['svc_backup', 'BackupSvc/bk01.talvia.example', '02/09/2026 (30 caracteres)', 'solo AES', 'Backup-Operators'],
+    ['svc_web', 'HTTP/intranet.talvia.example', '20/05/2021 (12 caracteres)', 'sin definir (admite RC4)', 'Web-Servers'],
+    ['svc_crm', 'HTTP/crm.talvia.example', '07/01/2020 (11 caracteres)', 'sin definir (admite RC4)', '-'],
+    ['svc_print', 'PrintSvc/print01.talvia.example', '15/11/2018 (9 caracteres)', 'sin definir (admite RC4)', '-'],
+    ['svc_nas', 'cifs/nas-archivo.talvia.example', '03/04/2017 (14 caracteres)', 'solo RC4 (NAS de 2014)', '-'],
+  ],
+  cls: r => r[3].includes('RC4') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Cuenta', 'Tipo', 'Paquete', 'Origen'],
+  rows: [
+    ['Jue 06:00:02', 'TALVIA\\svc_sql', '5 (servicio)', 'Negotiate', '- (SQL01)'],
+    ['Jue 09:14:41', 'TALVIA\\marta.g', '3 (red)', 'Kerberos', 'PC-MARTA (10.10.20.52)'],
+    ['Vie 05:47:13', 'TALVIA\\svc_sql', '3 (red)', 'Kerberos', 'PC-ANA (10.10.20.45)'],
+    ['Vie 05:49:30', 'TALVIA\\svc_sql', '3 (red)', 'Kerberos', 'PC-ANA (10.10.20.45)'],
+    ['Vie 06:00:02', 'TALVIA\\svc_sql', '5 (servicio)', 'Negotiate', '- (SQL01)'],
+    ['Vie 07:58:42', 'TALVIA\\marta.g', '3 (red)', 'Kerberos', 'PC-MARTA (10.10.20.52)'],
+  ],
+  cls: r => r[4].startsWith('PC-ANA') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('kerberoasting', [
+  {q: '¿Qué cuenta pidió seis tickets de servicio en cuatro segundos de madrugada?', type: 'text', ph: 'cuenta',
+   accept: a => ['ana.lopez', 'ana.lopez@talvia.example', 'talvia\\ana.lopez'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: ordena por hora y mira el viernes de madrugada.',
+   explain: '<b>ana.lopez</b>. Entre las 03:12:01 y las 03:12:04 pide los tickets de svc_sql, svc_backup, svc_web, svc_crm, svc_print y svc_nas. Una persona no abre seis servicios distintos en cuatro segundos a las tres de la mañana: eso es un programa recorriendo las cuentas con SPN.'},
+  {q: '¿Desde qué dirección IP salieron esas peticiones?', type: 'text', ph: 'IP',
+   accept: a => ['10.10.20.45', '::ffff:10.10.20.45'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Columna Client Address.',
+   explain: '<b>10.10.20.45</b>, que la evidencia 3 identifica como <b>PC-ANA</b>. Es el equipo que hay que mirar primero.'},
+  {q: '¿Qué valor de Ticket Encryption Type tienen casi todos esos tickets, y qué cifrado es?', type: 'choice',
+   options: ['0x12, AES', '0x17, RC4', '0x0, ninguno'], correct: 1,
+   wrong: '✗ El 0x0 es el Status (sin error). Mira la columna del cifrado.',
+   explain: '<b>0x17 = RC4.</b> El ticket de servicio va cifrado con una clave que sale de la contraseña de la cuenta de servicio; con RC4 esa clave es el hash NT de la contraseña, y se puede atacar fuera de la red probando contraseñas. Es lo que vigila la regla de Sigma «Suspicious Kerberos RC4 Ticket Encryption» (4769 + 0x17, quitando las cuentas de equipo que acaban en $) y MITRE ATT&CK T1558.003.'},
+  {q: 'svc_nas pide tickets en RC4 (0x17) todos los días a las 10:00, a las 18:00 y a las 08:00. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: todo 0x17 es Kerberoasting', 'No: es el NAS de 2014 desde su propia IP (10.10.30.9), siempre igual, porque solo sabe RC4; es un falso positivo que conviene apuntar y, mejor, sustituir', 'Sí, porque su contraseña es de 2017'], correct: 1,
+   wrong: '✗ Compara su IP y su horario con las peticiones de ana.lopez, y mira el inventario.',
+   explain: '<b>Es legítimo</b> (y es justo el falso positivo que cita Sigma: aparatos antiguos que solo saben RC4). Lo delata su rutina: misma cuenta, misma IP, mismo horario cada día. Pero sí entra en la lista de ana.lopez a las 03:12:04: ahí cuenta como uno más de los pedidos.'},
+  {q: '¿Con qué cuenta de servicio entraron después en SQL01 desde PC-ANA?', type: 'text', ph: 'cuenta',
+   accept: a => ['svc_sql', 'talvia\\svc_sql'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3, el viernes a las 05:47.',
+   explain: '<b>svc_sql</b>, por red (tipo 3) desde PC-ANA a las 05:47, dos horas y media después de pedir el ticket. Esa cuenta normalmente solo inicia sesión como servicio (tipo 5) en el propio SQL01. Que entre desde un portátil de oficina es lo segundo que delata el ataque: rompieron su contraseña fuera y ya la usan.'},
+  {q: '¿Por qué cayó svc_sql y no svc_backup, si se pidieron los dos tickets?', type: 'choice',
+   options: ['Por suerte', 'svc_sql tiene una contraseña de 10 caracteres de 2019 y admite RC4; svc_backup tiene una de 30 caracteres y solo AES (su ticket salió en 0x12)', 'Porque svc_backup no tiene SPN'], correct: 1,
+   wrong: '✗ Compara las dos filas del inventario.',
+   explain: '<b>La contraseña manda.</b> El ticket de svc_backup también se pidió, pero salió en AES y su contraseña es larga: probar contraseñas contra él no lleva a ninguna parte. MITRE recomienda contraseñas de 25 caracteres o más en las cuentas de servicio, o cuentas gMSA, cuya contraseña gestiona Windows.'},
+  {q: '¿Quiere decir esto que ana.lopez es la atacante?', type: 'choice',
+   options: ['Sí, seguro: la cuenta es suya', 'No necesariamente: cualquier usuario del dominio puede pedir esos tickets; lo probable es que alguien usara su sesión o su equipo, y hay que investigar PC-ANA', 'No, el SIEM se equivoca'], correct: 1,
+   wrong: '✗ Piensa en qué hace falta para pedir un ticket de servicio.',
+   explain: '<b>No necesariamente.</b> Para pedir un ticket basta con ser un usuario del dominio, así que basta con controlar cualquier cuenta normal (un phishing, una sesión robada). La cuenta y el equipo son el punto de partida de la investigación, no la conclusión.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Esperar al lunes', 'Aislar PC-ANA, cambiar ya la contraseña de svc_sql por una larga (o pasarla a gMSA) y revisar qué hizo esa cuenta en SQL01', 'Borrar los eventos 4769 para que no ocupen'], correct: 1,
+   wrong: '✗ La cuenta sigue abierta para quien tenga su contraseña.',
+   explain: '<b>Contener y cerrar la puerta:</b> aislar el equipo de origen, cambiar la contraseña de svc_sql (y de las demás con RC4 y contraseñas cortas), revisar lo que se hizo en SQL01, quitar RC4 donde se pueda y dejar la alerta de 4769 en RC4 y de una cuenta que pide muchos servicios.'},
+], 'N4{contrasena_larga_ticket_inutil}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
