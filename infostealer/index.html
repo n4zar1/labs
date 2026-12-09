@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El crack que vació el navegador · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: un portátil de una empresa ficticia ejecuta el crack de un juego y en segundos un infostealer se lleva contraseñas, cookies y carteras del navegador. Cruza el acceso a archivos del EDR con Sysmon 1, 11, 22 y 3, separa los falsos positivos (antivirus, copia de seguridad y Telegram de verdad) y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>El crack que vació el navegador</h1>
+  <p class="lede">Medio · ~15 min · Basado en el vídeo «Infostealer: lo que roba en segundos y cómo lo ve el SOC».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Brisa Estudio, un estudio de diseño ficticio con 15 portátiles vigilados por un EDR. Martes, 21:14: Lucía, desde su portátil del trabajo (PC-LUCIA, 192.168.10.23), se baja el «crack» de un juego para no pagarlo. A la mañana siguiente alguien entra en el correo del estudio y en la tienda online con su sesión, sin contraseña ni código. Te pasan lo que llegó al SIEM esa noche.</p>
+    <p><b>Tu misión:</b> descubre qué programa vació el navegador, qué se llevó, cómo lo sacó y qué hay que hacer ahora. Chuleta: Chrome guarda las contraseñas en <code>User Data\Default\Login Data</code>, las cookies de sesión en <code>...\Network\Cookies</code> y la clave que las protege en <code>User Data\Local State</code>. Que <code>chrome.exe</code> abra esos archivos es normal; que los abra otro programa, casi nunca. Ojo: el antivirus y la copia de seguridad también los leen. Sysmon no registra lecturas de archivos: eso lo ve el EDR (o el evento 4663 si se audita esa carpeta).</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · EDR · Acceso a archivos del navegador · PC-LUCIA</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (proceso, Login Data, Cookies…)" aria-label="Buscar en los accesos a archivos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 1 (proceso creado) y 11 (archivo creado) · PC-LUCIA</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (proceso, padre, archivo…)" aria-label="Buscar en los procesos y archivos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon 22 (consulta DNS) y 3 (conexión de red) · PC-LUCIA</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (proceso, dominio, IP…)" aria-label="Buscar en DNS y conexiones"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Brisa Estudio: aislar PC-LUCIA en el EDR; desde otro aparato, cerrar todas las sesiones abiertas de Lucía (correo, tienda, redes del estudio), cambiar sus contraseñas y activar el doble factor; mover lo que haya en la cartera de cripto a una nueva; reinstalar el portátil en vez de «limpiarlo»; bloquear la ejecución desde Descargas de programas sin firma; y dejar una alerta para cualquier proceso que no sea el navegador que abra Login Data, Cookies o Local State, unida a una conexión a api.telegram.org o a un dominio raro en los segundos siguientes. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y archivos ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const UD = 'C:\\Users\\lucia\\AppData\\Local\\Google\\Chrome\\User Data\\';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Proceso', 'Archivo abierto', 'Ruta del proceso', 'Firma'],
+  rows: [
+    ['Mar 02:00:14', 'BrisaBackup.exe', UD + 'Default\\Network\\Cookies', 'C:\\Program Files\\BrisaBackup\\', 'Brisa Backup S.L. (válida)'],
+    ['Mar 09:02:51', 'chrome.exe', UD + 'Default\\Login Data', 'C:\\Program Files\\Google\\Chrome\\Application\\', 'Google LLC (válida)'],
+    ['Mar 09:02:51', 'chrome.exe', UD + 'Default\\Network\\Cookies', 'C:\\Program Files\\Google\\Chrome\\Application\\', 'Google LLC (válida)'],
+    ['Mar 13:40:07', 'MsMpEng.exe', UD + 'Default\\Login Data', 'C:\\ProgramData\\Microsoft\\Windows Defender\\Platform\\', 'Microsoft Windows (válida)'],
+    ['Mar 21:14:05', 'VR5_crack.exe', UD + 'Local State', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:14:05', 'VR5_crack.exe', UD + 'Default\\Login Data', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:14:06', 'VR5_crack.exe', UD + 'Default\\Network\\Cookies', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:14:06', 'VR5_crack.exe', UD + 'Default\\Web Data', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:14:07', 'VR5_crack.exe', UD + 'Default\\Local Extension Settings\\nkbihfbeogaeaoehlefnkodbefgpgknn\\', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:14:07', 'VR5_crack.exe', 'C:\\Users\\lucia\\AppData\\Local\\Microsoft\\Edge\\User Data\\Default\\Login Data', 'C:\\Users\\lucia\\Downloads\\', 'sin firma'],
+    ['Mar 21:20:33', 'chrome.exe', UD + 'Default\\Login Data', 'C:\\Program Files\\Google\\Chrome\\Application\\', 'Google LLC (válida)'],
+  ],
+  cls: r => r[1] === 'VR5_crack.exe' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Evento', 'Proceso', 'Padre / detalle'],
+  rows: [
+    ['Mar 09:02:48', '1', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'explorer.exe'],
+    ['Mar 20:58:31', '11', 'chrome.exe', 'creó C:\\Users\\lucia\\Downloads\\VR5_crack.zip'],
+    ['Mar 21:13:40', '11', 'explorer.exe', 'creó C:\\Users\\lucia\\Downloads\\VR5_crack.exe (extraído del zip)'],
+    ['Mar 21:14:03', '1', 'C:\\Users\\lucia\\Downloads\\VR5_crack.exe', 'explorer.exe · sin firma · SHA256 9f2c…e41a'],
+    ['Mar 21:14:08', '11', 'VR5_crack.exe', 'creó C:\\Users\\lucia\\AppData\\Local\\Temp\\lucia_log.zip (1,8 MB)'],
+    ['Mar 21:14:13', '1', 'C:\\Windows\\System32\\cmd.exe', 'VR5_crack.exe · /c timeout 3 & del "C:\\Users\\lucia\\Downloads\\VR5_crack.exe"'],
+    ['Mar 21:15:02', '1', 'C:\\Users\\lucia\\AppData\\Roaming\\Telegram Desktop\\Telegram.exe', 'explorer.exe · Telegram FZ-LLC (válida)'],
+  ],
+  cls: r => r[2].includes('VR5') || r[3].includes('VR5') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Evento', 'Proceso', 'Dominio / destino'],
+  rows: [
+    ['Mar 09:02:52', '22', 'chrome.exe', 'mail.google.com'],
+    ['Mar 20:58:10', '22', 'chrome.exe', 'juegos-gratis-full.example'],
+    ['Mar 21:14:04', '22', 'VR5_crack.exe', 'ip-api.example (¿qué IP y país tiene la víctima?)'],
+    ['Mar 21:14:09', '22', 'VR5_crack.exe', 'api.telegram.org'],
+    ['Mar 21:14:10', '3', 'VR5_crack.exe', '203.0.113.77:443 (api.telegram.org) · enviados 1,9 MB'],
+    ['Mar 21:15:04', '22', 'Telegram.exe', 'api.telegram.org'],
+    ['Mar 21:15:05', '3', 'Telegram.exe', '203.0.113.77:443 (api.telegram.org) · enviados 4 KB'],
+    ['Mié 08:47:31', '3', 'chrome.exe', '198.51.100.20:443 (tienda.brisa-estudio.example)'],
+  ],
+  cls: r => r[2] === 'VR5_crack.exe' ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+runLab('infostealer', [
+  {q: '¿Qué programa, que no es el navegador, abrió Login Data a las 21:14?', type: 'text', ph: 'proceso',
+   accept: a => ['vr5_crack.exe', 'vr5_crack'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: busca «Login Data» y mira la columna Proceso a esa hora.',
+   explain: '<b>VR5_crack.exe</b>, sin firma y desde Descargas. En dos segundos abre Local State (la clave que protege lo guardado), Login Data (contraseñas), Cookies, Web Data (tarjetas y autocompletar) y Login Data de Edge. Es lo que vigila la regla de Sigma «Suspicious File Access to Browser Credential Storage» y MITRE ATT&CK T1555.003.'},
+  {q: '¿En qué carpeta estaba ese programa?', type: 'text', ph: 'carpeta',
+   accept: a => { const s = norm(a).replace(/[\s\\]/g, ''); return ['downloads', 'descargas', 'c:userluciadownloads', 'c:usersluciadownloads'].includes(s); },
+   hint: 'Columna «Ruta del proceso» de la evidencia 1.',
+   explain: '<b>Downloads (Descargas).</b> Un ejecutable sin firma que arranca desde Descargas ya es raro; que además lea los archivos del navegador lo convierte en alerta. Bloquear programas sin firma desde Descargas corta muchos de estos casos.'},
+  {q: '¿Qué archivo del navegador permitió entrar en la tienda a la mañana siguiente sin contraseña ni código?', type: 'choice',
+   options: ['Login Data', 'Cookies', 'Web Data'], correct: 1,
+   wrong: '✗ Sin contraseña ni código: piensa en lo que te mantiene con la sesión iniciada.',
+   explain: '<b>Cookies.</b> Ahí está la cookie de sesión: el «ya has iniciado sesión». Con ella, quien la tenga entra como tú sin pasar por la contraseña ni por el doble factor, hasta que esa sesión se cierre. Es MITRE ATT&CK T1539 (Steal Web Session Cookie).'},
+  {q: '¿Cómo se llama el paquete que preparó con lo robado?', type: 'text', ph: 'archivo',
+   accept: a => ['lucia_log.zip', 'lucia_log'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 2, evento 11 (archivo creado) por VR5_crack.exe.',
+   explain: '<b>lucia_log.zip</b>, en Temp, de 1,8 MB: contraseñas, cookies, tarjetas y la cartera de la extensión de cripto, todo junto. Un segundo después sale por la red.'},
+  {q: '¿A qué dominio lo mandó?', type: 'text', ph: 'dominio',
+   accept: a => ['api.telegram.org', 'telegram.org', 'telegram'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3, eventos 22 y 3 de VR5_crack.exe.',
+   explain: '<b>api.telegram.org</b>: el infostealer usa un bot de Telegram como buzón. A las 21:14:10 envía 1,9 MB, casi lo que pesaba el zip. Es una salida habitual porque el tráfico va cifrado a un servicio legítimo.'},
+  {q: 'A las 21:15 Telegram.exe también conecta con api.telegram.org. ¿Es parte del robo?', type: 'choice',
+   options: ['Sí: todo lo que habla con Telegram es malo', 'No: es Telegram Desktop, firmado, desde su carpeta de siempre y enviando 4 KB; lo raro es que un crack sin firma hable con la API de Telegram', 'Sí, porque va a la misma IP'], correct: 1,
+   wrong: '✗ Compara quién conecta, su firma y cuánto envía.',
+   explain: '<b>Es legítimo.</b> El dominio solo no basta: lo que delata es el proceso (VR5_crack.exe, sin firma, desde Descargas) y el tamaño enviado. Por eso la buena alerta une las dos cosas: un programa que no es el navegador abre Login Data y, segundos después, ese mismo programa habla con Telegram.'},
+  {q: 'BrisaBackup.exe (02:00) y MsMpEng.exe (13:40) también abren Cookies y Login Data. ¿Qué son?', type: 'choice',
+   options: ['Otros dos infostealers', 'Falsos positivos: la copia de seguridad de cada noche y el antivirus de Windows, firmados y desde Program Files o ProgramData; se excluyen en la regla por ruta y firma', 'Ataques a Chrome desde fuera'], correct: 1,
+   wrong: '✗ Mira su ruta, su firma y su horario.',
+   explain: '<b>Falsos positivos esperados.</b> La propia regla de Sigma los cita: antivirus, copias de seguridad y sincronización. Se excluyen por ruta y firma, nunca solo por nombre (un malware puede llamarse igual).'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Pedir a Lucía que cambie las contraseñas desde ese mismo portátil', 'Aislar PC-LUCIA y, desde otro aparato, cerrar todas sus sesiones, cambiar las contraseñas y activar el doble factor; luego mover la cripto y reinstalar el equipo', 'Borrar lucia_log.zip y seguir'], correct: 1,
+   wrong: '✗ Las cookies ya están fuera: cambiar la contraseña sin cerrar las sesiones no basta, y ese portátil no es de fiar.',
+   explain: '<b>Contener y cerrar las sesiones:</b> el zip ya salió, borrarlo no sirve. Hay que aislar el equipo, cerrar sesiones (eso invalida las cookies robadas) y cambiar contraseñas desde un aparato limpio, activar el doble factor, mover la cripto y reinstalar el portátil.'},
+], 'N4{cierra_sesiones_desde_otro_aparato}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
