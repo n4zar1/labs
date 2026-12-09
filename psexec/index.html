@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>El salto de PsExec · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: un intruso saltó de PC en PC en una empresa ficticia con PsExec y una cuenta de administrador local robada. Cruza los eventos 7045 (servicio PSEXESVC), 5145 (escritura en ADMIN$), 4624 tipo 3 y el árbol de procesos, separa el PsExec legítimo del equipo de sistemas y decide qué lo habría parado.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>El salto de PsExec</h1>
+  <p class="lede">Medio · ~12 min · Basado en el vídeo «Movimiento lateral con PsExec: así salta de PC en PC, y así lo ve el SOC».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Norvia, una empresa ficticia (empresa.example) con unos 30 puestos, un servidor de ficheros (SRV-FICHEROS) y un servidor de impresión (SRV-IMPRESION). Todos los PC tienen la misma cuenta de administrador local, <code>admlocal</code>, con la misma contraseña desde que se instalaron. Viernes, 08:30: el antivirus de SRV-FICHEROS avisa de un programa raro y el SIEM tiene servicios nuevos en varios equipos. Te pasan lo que llegó.</p>
+    <p><b>Tu misión:</b> descubre desde qué PC empezó el salto, con qué cuenta, por dónde pasó y qué lo habría parado. Chuleta: PsExec es una herramienta de Microsoft (Sysinternals) que usan los equipos de sistemas. En el equipo <i>destino</i> deja huellas: copia <code>PSEXESVC.exe</code> en la carpeta compartida oculta <code>ADMIN$</code> (evento <code>5145</code>, si está activada la auditoría de recursos compartidos detallada), crea el servicio <code>PSEXESVC</code> (evento <code>7045</code>), entra por red (<code>4624</code> tipo 3) y el servicio abre procesos (<code>4688</code>). Ojo: el equipo de sistemas también lo usa de verdad.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Evento 7045 (se instaló un servicio) · registro System, copia en el SIEM</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (equipo, servicio, PSEXESVC…)" aria-label="Buscar en los 7045"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Evento 5145 (acceso a un recurso compartido) · equipos destino</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (ADMIN$, IP, cuenta…)" aria-label="Buscar en los 5145"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Evento 4624 (inicio de sesión correcto) tipo 3 · equipos destino</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (cuenta, origen, NTLM…)" aria-label="Buscar en los inicios de sesión"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Evento 4688 (proceso creado) · PC-CONTA-02</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (proceso, padre…)" aria-label="Buscar en los procesos de PC-CONTA-02"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev5">
+    <div class="hd"><h3>5 · Inventario de equipos</h3>
+      <span class="tools"><input id="q5" placeholder="Buscar (equipo, IP, uso…)" aria-label="Buscar en el inventario"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Norvia: aislar PC-VENTAS-07 y averiguar cómo consiguieron la contraseña de <code>admlocal</code>; desactivar esa cuenta compartida y poner Windows LAPS (una contraseña distinta en cada equipo, que cambia sola); revisar qué se hizo en PC-CONTA-02, PC-RRHH-01 y SRV-FICHEROS desde las 21:47; separar las cuentas de administración por niveles (las de puestos no entran en servidores); bloquear SMB (445) entre PC de usuarios con el firewall de Windows; y dejar una alerta para cada 7045 nuevo, sobre todo si llega con un 4624 tipo 3 desde un PC que nunca administra. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, IPs y cuentas ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Equipo', 'Nombre del servicio', 'Archivo', 'Cuenta del servicio'],
+  rows: [
+    ['Mar 10:02:15', 'SRV-IMPRESION', 'PSEXESVC', '%SystemRoot%\\PSEXESVC.exe', 'LocalSystem'],
+    ['Mié 08:31:40', 'PC-RRHH-01', 'Agente de copias Norvia', 'C:\\Program Files\\NorviaBackup\\agent.exe', 'LocalSystem'],
+    ['Mié 12:10:03', 'PC-VENTAS-07', 'Servicio de actualización de la impresora', 'C:\\Program Files\\PrintDrv\\upd.exe', 'LocalSystem'],
+    ['Jue 21:47:02', 'PC-CONTA-02', 'PSEXESVC', '%SystemRoot%\\PSEXESVC.exe', 'LocalSystem'],
+    ['Jue 21:52:40', 'PC-RRHH-01', 'PSEXESVC', '%SystemRoot%\\PSEXESVC.exe', 'LocalSystem'],
+    ['Jue 22:05:11', 'SRV-FICHEROS', 'PSEXESVC', '%SystemRoot%\\PSEXESVC.exe', 'LocalSystem'],
+  ],
+  cls: r => r[2] === 'PSEXESVC' && r[0].startsWith('Jue') ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Equipo destino', 'Recurso', 'Archivo', 'Acceso', 'Cuenta', 'Dirección de origen'],
+  rows: [
+    ['Mar 10:02:14', 'SRV-IMPRESION', '\\\\*\\ADMIN$', 'PSEXESVC.exe', 'WriteData', 'EMPRESA\\adm-jorge', '192.168.10.5'],
+    ['Mié 09:15:22', 'SRV-FICHEROS', '\\\\*\\Comun', 'Ventas\\ofertas.xlsx', 'ReadData', 'EMPRESA\\lucia.m', '192.168.10.23'],
+    ['Jue 21:47:01', 'PC-CONTA-02', '\\\\*\\ADMIN$', 'PSEXESVC.exe', 'WriteData', 'PC-CONTA-02\\admlocal', '192.168.10.23'],
+    ['Jue 21:52:39', 'PC-RRHH-01', '\\\\*\\ADMIN$', 'PSEXESVC.exe', 'WriteData', 'PC-RRHH-01\\admlocal', '192.168.10.41'],
+    ['Jue 22:05:10', 'SRV-FICHEROS', '\\\\*\\ADMIN$', 'PSEXESVC.exe', 'WriteData', 'SRV-FICHEROS\\admlocal', '192.168.10.37'],
+  ],
+  cls: r => r[2].includes('ADMIN$') && r[5].includes('admlocal') ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Equipo destino', 'Cuenta', 'Tipo', 'Paquete', 'Equipo de origen', 'Dirección de origen'],
+  rows: [
+    ['Mar 10:02:13', 'SRV-IMPRESION', 'EMPRESA\\adm-jorge', '3 (red)', 'Kerberos', 'PC-SISTEMAS-01', '192.168.10.5'],
+    ['Mié 09:15:21', 'SRV-FICHEROS', 'EMPRESA\\lucia.m', '3 (red)', 'Kerberos', 'PC-VENTAS-07', '192.168.10.23'],
+    ['Jue 21:47:00', 'PC-CONTA-02', 'PC-CONTA-02\\admlocal', '3 (red)', 'NTLM', 'PC-VENTAS-07', '192.168.10.23'],
+    ['Jue 21:52:38', 'PC-RRHH-01', 'PC-RRHH-01\\admlocal', '3 (red)', 'NTLM', 'PC-CONTA-02', '192.168.10.41'],
+    ['Jue 22:05:09', 'SRV-FICHEROS', 'SRV-FICHEROS\\admlocal', '3 (red)', 'NTLM', 'PC-RRHH-01', '192.168.10.37'],
+  ],
+  cls: r => r[2].includes('admlocal') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Proceso padre', 'Proceso nuevo', 'Línea de comandos', 'Cuenta'],
+  rows: [
+    ['Jue 08:02:11', 'explorer.exe', 'EXCEL.EXE', '"EXCEL.EXE" C:\\Users\\pablo.r\\Documents\\cierre.xlsx', 'EMPRESA\\pablo.r'],
+    ['Jue 21:47:02', 'services.exe', 'PSEXESVC.exe', 'C:\\Windows\\PSEXESVC.exe', 'SYSTEM'],
+    ['Jue 21:47:04', 'PSEXESVC.exe', 'cmd.exe', 'cmd.exe', 'SYSTEM'],
+    ['Jue 21:47:09', 'cmd.exe', 'hostname.exe', 'hostname', 'SYSTEM'],
+    ['Jue 21:48:30', 'cmd.exe', 'net.exe', 'net view', 'SYSTEM'],
+  ],
+  cls: r => r[1] === 'PSEXESVC.exe' || r[1] === 'cmd.exe' ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+makeTable({
+  el: $('ev5'),
+  cols: ['Equipo', 'IP', 'Uso', '¿Administra otros equipos?'],
+  rows: [
+    ['PC-SISTEMAS-01', '192.168.10.5', 'Equipo de sistemas (Jorge)', 'Sí, con EMPRESA\\adm-jorge y su ticket de mantenimiento'],
+    ['PC-VENTAS-07', '192.168.10.23', 'Comercial (Lucía)', 'No'],
+    ['PC-RRHH-01', '192.168.10.37', 'Recursos humanos', 'No'],
+    ['PC-CONTA-02', '192.168.10.41', 'Contabilidad (Pablo)', 'No'],
+    ['SRV-IMPRESION', '192.168.10.60', 'Servidor de impresión', 'No'],
+    ['SRV-FICHEROS', '192.168.10.61', 'Servidor de ficheros', 'No'],
+  ],
+  filters: [{el: $('q5'), test: q()}],
+});
+
+runLab('psexec', [
+  {q: '¿Desde qué PC empezó el salto del jueves por la noche?', type: 'text', ph: 'equipo o IP',
+   accept: a => ['pc-ventas-07', '192.168.10.23'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3: busca el primer inicio de sesión con admlocal y mira el origen.',
+   explain: '<b>PC-VENTAS-07 (192.168.10.23)</b>. A las 21:47:00 entra en PC-CONTA-02 por red con admlocal. El inventario dice que ese PC es de una comercial y no administra nada: un equipo de usuario entrando como administrador en otro es justo lo raro.'},
+  {q: '¿Con qué cuenta entró en los demás equipos?', type: 'text', ph: 'cuenta',
+   accept: a => ['admlocal', 'pc-conta-02\\admlocal', '.\\admlocal'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Columna Cuenta de las evidencias 2 y 3.',
+   explain: '<b>admlocal</b>, la cuenta de administrador local. Fíjate en que delante sale el nombre de cada equipo destino (PC-CONTA-02\\admlocal, PC-RRHH-01\\admlocal…): es una cuenta distinta en cada uno, pero con la misma contraseña, y por eso abre todas las puertas. Por eso el paquete es NTLM y no Kerberos.'},
+  {q: '¿Qué evento te dice que alguien escribió PSEXESVC.exe en la carpeta oculta ADMIN$?', type: 'choice',
+   options: ['7045', '5145', '4688'], correct: 1,
+   wrong: '✗ El 7045 es el servicio y el 4688 el proceso. Busca el del recurso compartido.',
+   explain: '<b>5145</b>: acceso a un recurso compartido, con el recurso (\\\\*\\ADMIN$), el archivo y el tipo de acceso (WriteData = escribir). Ojo: solo existe si está activada la auditoría «Recurso compartido de archivos detallado», que no viene activada y hace mucho ruido. Si no la tienes, te queda el 7045, que va en el registro System sin activar nada.'},
+  {q: 'El martes a las 10:02 también se instaló PSEXESVC en SRV-IMPRESION. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: todo PSEXESVC es un ataque', 'No: viene de PC-SISTEMAS-01 con adm-jorge, una cuenta de administración del dominio, en horario de trabajo y con ticket de mantenimiento; es el uso legítimo de PsExec (un falso positivo que conviene documentar)', 'Sí, porque es un servidor'], correct: 1,
+   wrong: '✗ Mira desde qué equipo y con qué cuenta se hizo, y qué dice el inventario de ese equipo.',
+   explain: '<b>Es legítimo.</b> PsExec es una herramienta de administración: la misma huella (7045 PSEXESVC, 5145 en ADMIN$) la deja el equipo de sistemas. Lo que separa uno de otro es el contexto: equipo de origen que sí administra, cuenta personal de administración, Kerberos, horario y ticket. Por eso la alerta buena no es solo «PSEXESVC», sino «servicio nuevo + 4624 tipo 3 desde un PC que nunca administra».'},
+  {q: '¿En cuántos equipos instaló el intruso PSEXESVC el jueves?', type: 'text', ph: 'número',
+   accept: a => ['3', 'tres'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: cuenta los PSEXESVC del jueves.',
+   explain: '<b>3</b>: PC-CONTA-02 (21:47), PC-RRHH-01 (21:52) y SRV-FICHEROS (22:05). Y cada salto sale del anterior: VENTAS → CONTA → RRHH → FICHEROS (mira la columna «Equipo de origen» de los 4624). En 18 minutos pasó de un PC de comercial al servidor de ficheros.'},
+  {q: 'En PC-CONTA-02, ¿qué proceso abrió la consola (cmd.exe)?', type: 'choice',
+   options: ['explorer.exe', 'PSEXESVC.exe', 'EXCEL.EXE'], correct: 1,
+   wrong: '✗ Mira la columna Proceso padre de la fila de cmd.exe.',
+   explain: '<b>PSEXESVC.exe</b>, que a su vez lo arrancó services.exe. Ese árbol (services.exe → PSEXESVC.exe → cmd.exe) es la consola remota: cualquier cosa que el intruso escriba sale como hija de PSEXESVC.exe y como SYSTEM. Es lo que buscan las reglas de Sigma de procesos hijos de PsExec y lo que bloquea la regla ASR de Defender «procesos creados desde PsExec y WMI».'},
+  {q: '¿Por qué la misma cuenta le abrió tres equipos distintos?', type: 'choice',
+   options: ['Porque PsExec salta las contraseñas', 'Porque admlocal tiene la misma contraseña en todos los equipos: con LAPS cada uno tendría una distinta y el salto se habría quedado en el primero', 'Porque SMB no tiene contraseña'], correct: 1,
+   wrong: '✗ PsExec necesita una cuenta con permisos de administrador en el destino. Lee el caso.',
+   explain: '<b>La contraseña compartida.</b> PsExec no rompe nada: usa una cuenta válida. Windows LAPS pone una contraseña distinta y aleatoria a la cuenta de administrador local de cada equipo y la cambia sola. Con eso, la contraseña robada en un PC no sirve en el siguiente. MITRE ATT&CK: T1021.002 (SMB/Windows Admin Shares) y T1569.002 (Service Execution).'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Desinstalar PsExec de los equipos de sistemas', 'Aislar PC-VENTAS-07, cambiar o desactivar ya admlocal en todos los equipos (y poner LAPS) y revisar qué se hizo en SRV-FICHEROS', 'Borrar los eventos 7045 para que no salten más alertas'], correct: 1,
+   wrong: '✗ El intruso sigue teniendo una contraseña que abre todos los equipos.',
+   explain: '<b>Contener y cerrar la puerta:</b> aislar el equipo de origen, dejar inútil la contraseña robada (desactivar o cambiar admlocal en todos, mejor con LAPS), revisar lo que se hizo en los tres destinos (sobre todo SRV-FICHEROS), bloquear SMB entre PC de usuarios y dejar la alerta de servicio nuevo. Quitar PsExec no sirve: el problema es la cuenta, no la herramienta.'},
+], 'N4{laps_rompe_la_cadena}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
