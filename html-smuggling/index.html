@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caza el zip que nadie descargó · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: una empleada de una empresa ficticia abrió una factura .html del correo y a los dos minutos tenía un factura.zip en Descargas que el proxy nunca vio. Cruza la pasarela de correo, Sysmon 11, Sysmon 15, Sysmon 1 y el proxy, encuentra el HTML smuggling (T1027.006), separa el boletín interno legítimo y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-tienda" href="https://tienda.n4zar1.com">Tienda</a></nav>
+  </header>
+
+  <h1>Caza el zip que nadie descargó</h1>
+  <p class="lede">Medio · ~15 min · Basado en el vídeo «HTML smuggling: el adjunto .html que monta el virus dentro de tu navegador».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Asesoría Vela, una empresa ficticia. Miércoles 30, por la mañana. Laura, de contabilidad, abrió una «factura» que le llegó por correo. A las 11:02 su banco avisa de un intento de acceso a la banca de empresa con su usuario desde fuera. La pasarela de correo dio el adjunto por limpio y el proxy no registró ninguna descarga rara. Te pasan lo que hay de su equipo, <code>PC-CONTA-07</code>.</p>
+    <p><b>Tu misión:</b> descubre cómo llegó el malware si nadie lo descargó. Chuleta: en el <b>HTML smuggling</b> (MITRE T1027.006) el adjunto es una página .html (o una imagen .svg) que lleva el archivo malo escondido como texto; al abrirla, el navegador lo monta y lo guarda en tu equipo, así que ni el filtro del correo ni el proxy ven pasar el archivo. Sysmon 11 es «archivo creado» (y qué proceso lo escribió); Sysmon 15 guarda el <code>Zone.Identifier</code>, la marca de «viene de internet» con la web de origen (<code>HostUrl</code>); Sysmon 1 es «proceso creado». Ojo: esa semana RR. HH. mandó su boletín interno en .html.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · Pasarela de correo · buzón de laura@asesoriavela.example</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (html, pdf, remitente…)" aria-label="Buscar en el correo"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · Sysmon 11 (archivo creado) · PC-CONTA-07</h3>
+      <span class="tools"><input id="q2" placeholder="Buscar (Downloads, zip, msedge…)" aria-label="Buscar en los archivos creados"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Sysmon 15 (Zone.Identifier) · PC-CONTA-07</h3>
+      <span class="tools"><input id="q3" placeholder="Buscar (HostUrl, archivo…)" aria-label="Buscar en las marcas de internet"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · Sysmon 1 (proceso creado) · PC-CONTA-07</h3>
+      <span class="tools"><input id="q4" placeholder="Buscar (wscript, padre, línea…)" aria-label="Buscar en los procesos"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev5">
+    <div class="hd"><h3>5 · Proxy web · descargas de PC-CONTA-07 (más de 100 KB)</h3>
+      <span class="tools"><input id="q5" placeholder="Buscar (dominio, tipo…)" aria-label="Buscar en el proxy"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p>Lo que haría Asesoría Vela: aislar PC-CONTA-07 sin apagarlo, guardar la memoria y los registros, cambiar las contraseñas de Laura (y la de la banca, desde otro equipo) y avisar al banco, borrar el correo de facturas-online.example de todos los buzones y buscar en el resto de equipos un factura.zip con HostUrl=about:internet o un wscript.exe abierto por explorer.exe con un .js de Temp. Después: bloquear en la pasarela los adjuntos .html, .htm y .svg que vengan de fuera, activar la regla ASR «Bloquear que JavaScript o VBScript lancen contenido ejecutable descargado» y hacer que los .js se abran con el Bloc de notas. Si eres víctima en España, el 017 de INCIBE te ayuda.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, personas, equipos, dominios, archivos e IPs ficticios; aquí no se enseña a hacerlo, solo a verlo. Nada sale de tu navegador. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+const U = 'C:\\Users\\laura\\';
+
+makeTable({
+  el: $('ev1'),
+  cols: ['Hora', 'Remitente', 'Asunto', 'Adjunto', 'Tipo (MIME)', 'Veredicto'],
+  rows: [
+    ['08:31:02', 'rrhh@asesoriavela.example', 'Boletín de diciembre', 'boletin_diciembre.html', 'text/html', 'Limpio · interno'],
+    ['08:37:45', 'informes@proveedor.example', 'Informe trimestral', '(enlace a portal.proveedor.example)', '—', 'Limpio'],
+    ['09:05:13', 'pedidos@papeleria-sur.example', 'Pedido 4471', 'pedido_4471.xlsx', 'application/vnd.openxmlformats', 'Limpio'],
+    ['09:12:40', 'cobros@facturas-online.example', 'Factura pendiente N.º 2026-8841', 'factura.html', 'text/html', 'Limpio'],
+    ['09:40:18', 'nominas@asesoriavela.example', 'Tu nómina', 'nomina_12.pdf', 'application/pdf', 'Limpio · interno'],
+  ],
+  cls: r => r[3] === 'factura.html' ? 'w' : '',
+  filters: [{el: $('q1'), test: q()}],
+});
+
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Proceso (Image)', 'Archivo creado (TargetFilename)'],
+  rows: [
+    ['08:31:40', 'OUTLOOK.EXE', U + 'AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\7QK2\\boletin_diciembre.html'],
+    ['08:38:20', 'msedge.exe', U + 'Downloads\\informe_Q4.pdf'],
+    ['09:05:51', 'OUTLOOK.EXE', U + 'AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\7QK2\\pedido_4471.xlsx'],
+    ['09:13:58', 'OUTLOOK.EXE', U + 'AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\7QK2\\factura.html'],
+    ['09:14:07', 'msedge.exe', U + 'Downloads\\factura.zip'],
+    ['09:16:31', 'explorer.exe', U + 'AppData\\Local\\Temp\\Temp1_factura.zip\\factura.js'],
+    ['09:16:40', 'wscript.exe', U + 'AppData\\Roaming\\Vk3f\\vk3f.dll'],
+    ['09:41:02', 'OUTLOOK.EXE', U + 'AppData\\Local\\Microsoft\\Windows\\INetCache\\Content.Outlook\\7QK2\\nomina_12.pdf'],
+  ],
+  cls: r => /factura|vk3f/.test(r[2]) ? 'w' : '',
+  filters: [{el: $('q2'), test: q()}],
+});
+
+makeTable({
+  el: $('ev3'),
+  cols: ['Hora', 'Archivo (TargetFilename)', 'Contenido del Zone.Identifier'],
+  rows: [
+    ['08:38:20', U + 'Downloads\\informe_Q4.pdf:Zone.Identifier', 'ZoneId=3 · ReferrerUrl=https://portal.proveedor.example/ · HostUrl=https://portal.proveedor.example/informes/informe_Q4.pdf'],
+    ['09:14:07', U + 'Downloads\\factura.zip:Zone.Identifier', 'ZoneId=3 · HostUrl=about:internet'],
+  ],
+  cls: r => r[2].includes('about:internet') ? 'w' : '',
+  filters: [{el: $('q3'), test: q()}],
+});
+
+makeTable({
+  el: $('ev4'),
+  cols: ['Hora', 'Padre (ParentImage)', 'Proceso (Image)', 'Línea de comandos (CommandLine)'],
+  rows: [
+    ['08:31:41', 'OUTLOOK.EXE', 'msedge.exe', '"msedge.exe" --single-argument ' + U + '…\\Content.Outlook\\7QK2\\boletin_diciembre.html'],
+    ['08:38:02', 'explorer.exe', 'msedge.exe', '"msedge.exe" https://portal.proveedor.example/'],
+    ['09:05:52', 'OUTLOOK.EXE', 'EXCEL.EXE', '"EXCEL.EXE" ' + U + '…\\Content.Outlook\\7QK2\\pedido_4471.xlsx'],
+    ['09:14:00', 'OUTLOOK.EXE', 'msedge.exe', '"msedge.exe" --single-argument ' + U + '…\\Content.Outlook\\7QK2\\factura.html'],
+    ['09:16:33', 'explorer.exe', 'wscript.exe', '"wscript.exe" "' + U + 'AppData\\Local\\Temp\\Temp1_factura.zip\\factura.js"'],
+    ['09:16:41', 'wscript.exe', 'rundll32.exe', '"rundll32.exe" ' + U + 'AppData\\Roaming\\Vk3f\\vk3f.dll,Start'],
+  ],
+  cls: r => r[2] === 'wscript.exe' || r[1] === 'wscript.exe' ? 'w' : '',
+  filters: [{el: $('q4'), test: q()}],
+});
+
+makeTable({
+  el: $('ev5'),
+  cols: ['Hora', 'Dominio', 'URL', 'Tipo', 'Tamaño'],
+  rows: [
+    ['08:38:19', 'portal.proveedor.example', '/informes/informe_Q4.pdf', 'application/pdf', '2,1 MB'],
+    ['08:52:10', 'cdn.office.example', '/fonts/segoe.woff2', 'font/woff2', '412 KB'],
+    ['09:20:05', 'update.navegador.example', '/delta/pkg.bin', 'application/octet-stream', '1,8 MB'],
+  ],
+  filters: [{el: $('q5'), test: q()}],
+});
+
+runLab('html-smuggling', [
+  {q: '¿Qué adjunto del correo trajo el ataque?', type: 'text', ph: 'nombre del archivo',
+   accept: a => ['factura.html', 'factura'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 1: un remitente de fuera, un asunto de cobro y una página web como adjunto.',
+   explain: '<b>factura.html</b>, de cobros@facturas-online.example. La pasarela lo dio por limpio porque solo vio una página web (text/html): el archivo malo iba dentro, escondido como texto.'},
+  {q: '¿Qué proceso escribió factura.zip en Descargas?', type: 'text', ph: 'nombre del .exe',
+   accept: a => ['msedge.exe', 'msedge', 'edge', 'microsoft edge'].includes(norm(a)),
+   hint: 'Evidencia 2: mira la columna Image de la fila de factura.zip.',
+   explain: '<b>msedge.exe</b>, nueve segundos después de que Outlook guardara factura.html y Edge lo abriera (evidencia 4, 09:14:00). Un zip nuevo escrito por el navegador justo después de abrir un .html del correo es la señal principal del HTML smuggling.'},
+  {q: '¿Qué HostUrl tiene la marca de internet (Zone.Identifier) de factura.zip?', type: 'text', ph: 'el valor de HostUrl',
+   accept: a => ['about:internet', 'hosturl=about:internet', 'aboutinternet'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Evidencia 3. Compárala con la de informe_Q4.pdf.',
+   explain: '<b>about:internet</b>. Una descarga de verdad lleva la web de la que vino (como informe_Q4.pdf). factura.zip no tiene web de origen porque no vino de ninguna: lo montó el navegador. MITRE (DET0313) propone justo esto con Sysmon 15. Ojo: depende del navegador y su versión, así que pruébalo en el tuyo.'},
+  {q: '¿El proxy registró la descarga de factura.zip?', type: 'choice',
+   options: ['Sí, a las 09:20 (pkg.bin)', 'No: el zip no viajó por la red como archivo; se montó dentro del navegador con lo que traía la página', 'No, porque el proxy estaba apagado'], correct: 1,
+   wrong: '✗ pkg.bin es una actualización del navegador, a otra hora y de otro dominio.',
+   explain: '<b>No lo vio, y eso también es una pista.</b> Un archivo nuevo en Descargas sin su descarga en el proxy encaja con el HTML smuggling: por la red solo pasó la página web.'},
+  {q: 'boletin_diciembre.html también es un adjunto .html abierto con Edge. ¿Es parte del ataque?', type: 'choice',
+   options: ['Sí: todo adjunto .html es malicioso', 'No: es el boletín interno de RR. HH., llega de un buzón de la empresa y después de abrirlo no se creó ningún archivo nuevo', 'Sí, porque lo abrió Outlook'], correct: 1,
+   wrong: '✗ Mira qué pasó después de abrirlo en las evidencias 2 y 4.',
+   explain: '<b>Es legítimo.</b> Por eso una regla que salte con cualquier .html adjunto daría muchos falsos positivos. Lo que separa el ataque es lo que pasa después: un archivo nuevo escrito por el navegador, sin web de origen, y un script que se ejecuta.'},
+  {q: '¿Qué programa de Windows ejecutó el script que venía dentro del zip?', type: 'text', ph: 'nombre del .exe',
+   accept: a => ['wscript.exe', 'wscript'].includes(norm(a)),
+   hint: 'Evidencia 4: el hijo de explorer.exe a las 09:16.',
+   explain: '<b>wscript.exe</b>, abierto por explorer.exe con factura.js desde Temp1_factura.zip (Windows saca ahí el archivo al hacer doble clic dentro del zip). Luego wscript lanzó rundll32 con una DLL nueva de AppData\\Roaming. La regla Sigma de caza «Manual Execution of Script Inside of a Compressed File» busca esta cadena.'},
+  {q: '¿Qué técnica de MITRE ATT&CK es el HTML smuggling?', type: 'text', ph: 'Txxxx.xxx',
+   accept: a => ['t1027.006', 't1027006', '1027.006'].includes(norm(a).replace(/\s/g, '')),
+   hint: 'Es una subtécnica de «Obfuscated Files or Information» (T1027).',
+   explain: '<b>T1027.006</b>, Obfuscated Files or Information: HTML Smuggling. La usaron, entre otros, APT29 (una ISO dentro de un adjunto HTML) y QakBot (en ZIP). Microsoft la documentó en 2021 con el troyano bancario Mekotio, que atacaba también en España.'},
+  {q: '¿Qué harías primero?', type: 'choice',
+   options: ['Borrar factura.zip de Descargas y seguir', 'Aislar PC-CONTA-07 sin apagarlo, guardar pruebas, cambiar las claves de Laura desde otro equipo, avisar al banco y buscar el mismo correo y el mismo patrón en los demás equipos', 'Formatear el equipo ya mismo'], correct: 1,
+   wrong: '✗ Ya hay una DLL en marcha y un intento de entrar en el banco: borrar el zip no lo para.',
+   explain: '<b>Contener y avisar:</b> aislar, guardar memoria y registros, claves nuevas desde un equipo limpio y aviso al banco. Luego cazar en toda la empresa (el mismo remitente, factura.zip con HostUrl=about:internet, wscript.exe hijo de explorer.exe) y cerrar la puerta: bloquear .html y .svg de fuera en la pasarela y activar las reglas ASR.'},
+], 'N4{el_zip_nacio_en_el_navegador}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
