@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reto SOC: el servicio del atacante en Nochevieja · Labs N4zar1</title>
+<meta name="description" content="Reto de analista SOC: seis servicios nuevos (evento 7045) en una empresa ficticia y uno lo ha instalado un atacante. Mira la ruta, cómo arranca y quién lo instaló, separa el driver de Sysmon que es legítimo y decide qué harías primero.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="../assets/lab.css">
+<style>.evidence h3{margin:0;font:inherit}.evidence td{word-break:break-all}pre.code{margin:0;padding:16px 18px;overflow:auto;font:500 14px/1.6 var(--mono);color:var(--fg2);white-space:pre-wrap;word-break:break-all}pre.code b{color:var(--alert);font-weight:700}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="../index.html"><img class="b" src="../assets/avatar.jpg" alt="" width="30" height="30">N4zar1 <span class="sub">Labs</span></a>
+    <nav><a class="opc" href="../index.html">Todos los labs</a><a data-goatcounter-click="ir-a-academia" href="https://academiaciber.com">Academia</a></nav>
+  </header>
+
+  <h1>Reto SOC: el servicio del atacante en Nochevieja</h1>
+  <p class="lede">Fácil · ~12 min · Basado en el vídeo «Uno de estos seis servicios nuevos lo ha instalado un atacante. Tienes diez segundos».</p>
+
+  <div class="brief">
+    <p><b>El caso.</b> Talleres Norte, una empresa ficticia (dominio <code>talleres.example</code>). Es 31 de diciembre, las 23:55, todos esperan las campanadas y te toca la guardia. Antes de las uvas revisas en el SIEM los servicios instalados hoy (evento <b>7045</b> del registro System, «A service was installed in the system»): son seis, los seis del vídeo. Uno lo ha instalado un atacante.</p>
+    <p><b>Tu misión:</b> encuentra el servicio malicioso, explica por qué el que «asusta» (un driver que arranca con el equipo) es normal y decide qué harías primero. El método del analista: un campo raro solo no prueba nada; mira <b>la ruta</b> (Service File Name), <b>cómo arranca</b> y <b>con qué cuenta</b>, y <b>quién lo instaló y cuándo</b>.</p>
+  </div>
+
+  <div class="evidence" id="ev1">
+    <div class="hd"><h3>1 · SIEM · System · Service Control Manager · EventID 7045 · 31/12 (hora de España)</h3>
+      <span class="tools"><input id="q1" placeholder="Buscar (equipo, servicio, ruta, cuenta…)" aria-label="Buscar en los 7045"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev2">
+    <div class="hd"><h3>2 · PC-RRHH-02 · lo que pasó alrededor de las 03:00 (Security, System y Sysmon)</h3>
+      <span class="tools"><input id="q2" placeholder="Filtrar (evento, proceso, cuenta…)" aria-label="Filtrar la línea de tiempo"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="evidence" id="ev3">
+    <div class="hd"><h3>3 · Comprobaciones de la fila 4 (PC-VENTAS-05) y del servicio de verdad de Windows Update</h3></div>
+    <pre class="code">PS&gt; Get-AuthenticodeSignature C:\Windows\SysmonDrv.sys
+Status    : Valid
+Firmante  : Microsoft (Sysinternals Sysmon)
+
+Cambio CHG-2412 · aprobado por Sistemas
+  Desplegar Sysmon en los equipos de Ventas · 31/12 12:00–12:30 · cuenta TALLERES\it.despliegue
+  En PC-VENTAS-05 instala dos servicios: Sysmon64 (user mode, auto start) y su driver SysmonDrv (kernel driver, boot start).
+
+PS&gt; Get-Service wuauserv | Select-Object Name, DisplayName
+Name     DisplayName
+----     -----------
+wuauserv Windows Update        (se ejecuta dentro de svchost.exe -k netsvcs -p)
+
+PS&gt; Get-Service WinUpdateHelper -ComputerName PC-RRHH-02
+Name            DisplayName             Status
+----            -----------             ------
+WinUpdateHelper Windows Update Helper   <b>Running</b>
+(No hay ningún servicio con ese nombre en una instalación limpia de Windows ni en la imagen de la empresa.)</pre>
+  </div>
+
+  <div class="evidence" id="ev4">
+    <div class="hd"><h3>4 · VPN · inicios de sesión de la cuenta soporte.ext (proveedor externo, contrato de lunes a viernes de 09:00 a 18:00)</h3>
+      <span class="tools"><input id="q4" placeholder="Filtrar (fecha, IP…)" aria-label="Filtrar la VPN"><span class="count"></span></span></div>
+    <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="tasks" id="tasks"></div>
+
+  <div class="win" id="win">
+    <h2>Reto completado</h2>
+    <p>Bandera: <code id="flag"></code></p>
+    <p><b>La solución, entera.</b> El malicioso es la <b>fila 3</b>, <code>WinUpdateHelper</code> en <code>PC-RRHH-02</code>. Suena a Windows (el Windows Update de verdad es <code>wuauserv</code>, dentro de <code>svchost.exe</code>), pero no existe en Windows. Su ruta es <code>cmd.exe /c C:\Users\Public\wuhelper.exe</code>: lanza una consola y un programa desde una carpeta en la que puede escribir cualquier usuario, fuera de <code>C:\Windows</code> y de <code>C:\Program Files</code>. Arranque <b>manual</b> (demand start: lo arranca quien lo creó, en el acto) y cuenta <b>LocalSystem</b> (el máximo privilegio del equipo). Lo instaló <code>TALLERES\soporte.ext</code>, una cuenta de un proveedor externo, a las <b>03:02</b>, por VPN desde una IP que nunca había usado y fuera de su horario. Técnica <b>T1543.003</b> (Create or Modify System Process: Windows Service) de MITRE ATT&amp;CK; al arrancarlo para ejecutar el programa, <b>T1569.002</b> (System Services: Service Execution).</p>
+    <p><b>El despiste.</b> La fila 4 es un <b>driver de núcleo con arranque al inicio</b> (kernel driver, boot start). Microsoft recomienda avisar de esos tipos porque son raros y tienen acceso total, y hace bien en asustar. Pero es <code>SysmonDrv</code>, el driver de Sysmon: firmado por Microsoft, en <code>C:\Windows</code>, instalado por la cuenta de despliegue de Sistemas dentro de un cambio aprobado. Se comprueba y se cierra.</p>
+    <p><b>Lo que haría el analista:</b> aislar PC-RRHH-02 sin apagarlo, deshabilitar <code>soporte.ext</code> y cerrar sus sesiones de VPN, avisar al proveedor por otro canal, guardar los registros y una copia de <code>wuhelper.exe</code> antes de tocar nada, y buscar el mismo servicio, el mismo archivo y la IP 198.51.100.61 en el resto de equipos. Para la próxima: una regla que alerte de cada 7045 cuya ruta no empiece por <code>C:\Windows\</code> ni <code>C:\Program Files</code> (las reglas Sigma públicas «Suspicious Service Installation» y «Service Installation in Suspicious Folder» van por ahí), auditar «Security System Extension» para tener el <b>4697</b> con la cuenta que lo instaló, y limitar las cuentas de proveedores a su horario y con doble factor. Falsos positivos a esperar: algunos programas legítimos instalan servicios en <code>C:\ProgramData</code> o en <code>AppData</code> (la regla de Sigma ya excluye uno de Zoom); se revisan y se añaden a la lista de permitidos con su ruta exacta.</p>
+    <button class="btn ghost" id="reset">Reiniciar el reto</button>
+  </div>
+
+  <footer class="foot"><span>Empresa, equipos, usuarios, dominios .example e IPs (rangos privados y de documentación) ficticios. wuhelper.exe no existe. Nada sale de tu navegador. Practica solo en sistemas propios o con permiso. Por Nazarí · N4zar1</span><a href="../index.html">← Volver a los labs</a></footer>
+</div>
+<script src="../assets/lab.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const q = () => (r, v) => !v || r.join(' ').toLowerCase().includes(v.toLowerCase());
+
+makeTable({
+  el: $('ev1'),
+  cols: ['#', 'Hora', 'Computer', 'Usuario (SID)', 'ServiceName', 'ImagePath', 'ServiceType', 'StartType', 'AccountName'],
+  rows: [
+    ['1', '31/12 10:41:07', 'PC-CONTA-03', 'NT AUTHORITY\\SYSTEM', 'KmPrintSvc', '"C:\\Program Files\\Kyocera\\KmPrintSvc.exe"', 'user mode service', 'auto start', 'LocalSystem'],
+    ['2', '31/12 09:12:33', 'PC-DIR-01', 'NT AUTHORITY\\SYSTEM', 'gupdate', '"C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe" /svc', 'user mode service', 'auto start', 'LocalSystem'],
+    ['3', '31/12 03:02:05', 'PC-RRHH-02', 'TALLERES\\soporte.ext', 'WinUpdateHelper', 'cmd.exe /c C:\\Users\\Public\\wuhelper.exe', 'user mode service', 'demand start', 'LocalSystem'],
+    ['4', '31/12 12:05:11', 'PC-VENTAS-05', 'TALLERES\\it.despliegue', 'SysmonDrv', 'C:\\Windows\\SysmonDrv.sys', 'kernel mode driver', 'boot start', ''],
+    ['5', '31/12 13:30:48', 'SRV-BACKUP-01', 'NT AUTHORITY\\SYSTEM', 'BackupProAgent', '"C:\\Program Files\\BackupPro\\Agent\\bpagent.exe"', 'user mode service', 'auto start', 'LocalSystem'],
+    ['6', '31/12 11:20:02', 'SRV-FICH-02', 'NT AUTHORITY\\SYSTEM', 'VMTools', '"C:\\Program Files\\VMware\\VMware Tools\\vmtoolsd.exe"', 'user mode service', 'auto start', 'LocalSystem'],
+  ],
+  filters: [{el: $('q1'), test: q()}],
+});
+makeTable({
+  el: $('ev2'),
+  cols: ['Hora', 'Registro · evento', 'Detalle'],
+  rows: [
+    ['02:57:41', 'Security · 4624', 'Inicio de sesión correcto · TALLERES\\soporte.ext · Logon Type 10 (escritorio remoto) · desde 10.8.0.37 (pool de la VPN)'],
+    ['02:59:12', 'Sysmon · 11', 'explorer.exe crea C:\\Users\\Public\\wuhelper.exe (sin firma)'],
+    ['03:02:05', 'System · 7045', 'A service was installed in the system · WinUpdateHelper · cmd.exe /c C:\\Users\\Public\\wuhelper.exe · demand start · LocalSystem'],
+    ['03:02:05', 'Security · 4697', 'A service was installed in the system · Subject: TALLERES\\soporte.ext · Service Name: WinUpdateHelper'],
+    ['03:02:09', 'System · 7036', 'El servicio WinUpdateHelper entró en estado En ejecución'],
+    ['03:02:09', 'Sysmon · 1', 'services.exe → cmd.exe /c C:\\Users\\Public\\wuhelper.exe · User: NT AUTHORITY\\SYSTEM'],
+    ['03:02:10', 'Sysmon · 1', 'cmd.exe → C:\\Users\\Public\\wuhelper.exe · User: NT AUTHORITY\\SYSTEM'],
+    ['03:02:12', 'Sysmon · 3', 'wuhelper.exe → 203.0.113.77:443 (conexión saliente)'],
+    ['03:15:30', 'Security · 4634', 'Cierre de sesión · TALLERES\\soporte.ext'],
+    ['09:00:02', 'System · 7036', 'El servicio Windows Update (wuauserv) entró en estado En ejecución (normal, cada mañana)'],
+  ],
+  filters: [{el: $('q2'), test: q()}],
+});
+makeTable({
+  el: $('ev4'),
+  cols: ['Fecha', 'Hora', 'IP de origen', 'Duración'],
+  rows: [
+    ['22/12', '09:14', '192.0.2.18 (oficina del proveedor)', '2 h 10 min'],
+    ['23/12', '10:02', '192.0.2.18 (oficina del proveedor)', '1 h 05 min'],
+    ['28/12', '16:40', '192.0.2.18 (oficina del proveedor)', '35 min'],
+    ['31/12', '02:56', '198.51.100.61 (nunca vista)', '19 min'],
+  ],
+  filters: [{el: $('q4'), test: q()}],
+});
+
+const n = a => norm(a).replace(/\s/g, '');
+runLab('reto-servicios', [
+  {q: '¿Qué fila es la del servicio del atacante? (número del 1 al 6)', type: 'text', ph: 'número',
+   accept: a => ['3', 'la3', 'fila3', 'tres'].includes(n(a)),
+   hint: 'Mira la columna ImagePath: ¿cuál no está en C:\\Windows ni en Program Files?',
+   explain: '<b>La 3, WinUpdateHelper.</b> Es la única con la ruta fuera de su sitio, la única que lanza cmd.exe y la única instalada de madrugada. Ahora, pieza a pieza.'},
+  {q: 'WinUpdateHelper suena a Windows. ¿Cómo se llama el servicio de verdad de Windows Update? (su nombre corto)', type: 'text', ph: 'nombre del servicio',
+   accept: a => n(a).includes('wuauserv'),
+   hint: 'Evidencia 3: Get-Service.',
+   explain: '<b>wuauserv</b>, que corre dentro de svchost.exe. Poner a un servicio un nombre parecido a uno del sistema es justo lo que describe MITRE en T1543.003: que pase por normal a simple vista.'},
+  {q: '¿Por qué la ruta de la fila 3 delata al servicio?', type: 'choice',
+   options: ['Porque no lleva comillas', 'Porque lanza cmd.exe /c y un programa desde C:\\Users\\Public, una carpeta donde cualquiera puede escribir, fuera de C:\\Windows y Program Files', 'Porque los servicios nunca terminan en .exe'], correct: 1,
+   wrong: '✗ Las comillas y la extensión no son el problema. Mira la carpeta y lo que hay delante del programa.',
+   explain: '<b>Carpeta pública + cmd /c.</b> Microsoft recomienda vigilar todo servicio cuya ruta no esté en %windir% ni en Program Files. Y las reglas Sigma públicas de servicios marcan rutas como \\Temp\\, \\AppData\\ o \\Perflogs\\ y servicios que lanzan intérpretes.'},
+  {q: 'La fila 4 es un driver de núcleo que arranca con el equipo. ¿Por qué es normal?', type: 'choice',
+   options: ['Porque los drivers nunca son maliciosos', 'Porque es SysmonDrv: firmado por Microsoft, en C:\\Windows, instalado por la cuenta de despliegue de Sistemas en un cambio aprobado', 'Porque arranca antes que el antivirus'], correct: 1,
+   wrong: '✗ Hay drivers maliciosos (mira el reto de BYOVD). Mira la evidencia 3.',
+   explain: '<b>Un campo que asusta no basta.</b> Microsoft recomienda avisar de los drivers (tipo 0x1) y del arranque boot/system porque son raros y potentes. Aquí la firma, la ruta y el cambio aprobado lo explican: Sysmon instala su driver así.'},
+  {q: '¿Qué cuenta instaló el servicio malicioso? (sin el dominio)', type: 'text', ph: 'cuenta',
+   accept: a => n(a).replace('talleres\\', '').includes('soporte.ext') || n(a).includes('soporteext'),
+   hint: 'Evidencia 1, columna Usuario (SID), o el 4697 de la evidencia 2.',
+   explain: '<b>soporte.ext</b>, la cuenta del proveedor externo, a las 03:02 de un 31 de diciembre, desde una IP nunca vista y fuera de su horario (evidencia 4). Lo más probable: su contraseña está en manos de otro.'},
+  {q: '¿Qué evento del registro Security dice qué cuenta instaló un servicio, si activas la auditoría «Security System Extension»?', type: 'text', ph: 'número de evento',
+   accept: a => ['4697', 'evento4697', 'id4697'].includes(n(a)),
+   hint: 'Evidencia 2: el que lleva «Subject».',
+   explain: '<b>El 4697.</b> El 7045 sale siempre en System; el 4697 sale en Security solo si activas esa subcategoría de auditoría, y trae la cuenta (Subject) en claro.'},
+  {q: '¿Qué técnica de MITRE ATT&CK describe crear este servicio?', type: 'choice',
+   options: ['T1110 Brute Force', 'T1543.003 Create or Modify System Process: Windows Service', 'T1566.001 Spearphishing Attachment'], correct: 1,
+   wrong: '✗ Piensa en «crear un proceso del sistema» para quedarse.',
+   explain: '<b>T1543.003.</b> Persistencia y privilegios con un servicio de Windows. Al arrancarlo para ejecutar wuhelper.exe (el 7036 de las 03:02:09), además, <b>T1569.002</b> Service Execution, la misma que usan PsExec y parecidos.'},
+  {q: '¿Qué haces primero?', type: 'choice',
+   options: ['Borrar el servicio y wuhelper.exe y seguir con las uvas', 'Aislar PC-RRHH-02 sin apagarlo, deshabilitar soporte.ext y cerrar su VPN, guardar registros y una copia de wuhelper.exe, y buscar lo mismo en otros equipos', 'Desinstalar Sysmon de Ventas por si acaso'], correct: 1,
+   wrong: '✗ Borrar destruye las pruebas y deja la cuenta abierta; Sysmon es legítimo.',
+   explain: '<b>Contener, guardar y buscar.</b> Con la cuenta del proveedor robada, puede haber más equipos con el mismo servicio. Luego: regla de 7045 fuera de C:\\Windows y Program Files, 4697 activado y cuentas externas con horario y doble factor. Si te pasa en casa, en España el 017 de INCIBE te ayuda.'},
+], 'N4{el_servicio_malo_imita_a_windows}');
+</script>
+<script data-goatcounter="https://n4zar1.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
